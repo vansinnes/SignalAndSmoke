@@ -23,7 +23,7 @@ var player: Player
 var hud: Hud
 var grass: Grass
 var scenery: Scenery
-var vision := Vision.new()
+var vision: Vision = Vision.new()
 var start_men := [0, 0]
 var balls: Array[Dictionary] = []
 var fallen: Fallen
