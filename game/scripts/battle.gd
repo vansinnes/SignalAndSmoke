@@ -74,6 +74,7 @@ func _ready() -> void:
 	hud = Hud.new()
 	layer.add_child(hud)
 	hud.setup(self)
+	vision.look_now()
 	for u in units:
 		u.tick(0.02)
 	if straight_in:
@@ -177,6 +178,7 @@ func _process(dt: float) -> void:
 			g.step(minf(dt, 0.05))
 	else:
 		now = time
+		if deploying: vision.step(dt)
 	sfx.frame(dt, generals[0].flag_top(), smoke.wind.length(), not running or frozen)
 	for u in units:
 		u.frame(now)
@@ -219,6 +221,7 @@ func _check_end() -> void:
 		if strength(s) < 0.22 or fighting == 0:
 			over = true
 			winner = 1 - s
+			vision.look_now()   # the curtain goes up
 			hud.finish()
 			return
 
@@ -242,10 +245,11 @@ func friends_near(u: Unit, d: float) -> int:
 func nearest_enemy(u: Unit, maxd: float, near: Vector2) -> Unit:
 	return nearest_enemy_of_side(u.side, near, maxd)
 
-func nearest_enemy_of_side(s: int, p: Vector2, maxd: float) -> Unit:
+## Only enemies this side can see, unless you ask for the hidden ones too. Null if there are none.
+func nearest_enemy_of_side(s: int, p: Vector2, maxd: float, hidden_too := false) -> Unit:
 	var best: Unit
 	for o in units:
-		if o.side != s and o.active():
+		if o.side != s and o.active() and (hidden_too or vision.sees(s, o)):
 			var d := o.anchor.distance_to(p)
 			if d < maxd:
 				maxd = d
@@ -260,7 +264,7 @@ func cavalry_threat(u: Unit, d := 75.0) -> Unit:
 	if u.kind == Unit.Kind.CAV:
 		return null
 	for o in units:
-		if o.side != u.side and o.kind == Unit.Kind.CAV and (o.state == Unit.St.CHARGE or o.dashing()) and (o.foe == u or o.anchor.distance_to(u.anchor) < 45.0) and o.anchor.distance_to(u.anchor) < d:
+		if o.side != u.side and o.kind == Unit.Kind.CAV and (o.state == Unit.St.CHARGE or o.dashing()) and (o.foe == u or o.anchor.distance_to(u.anchor) < 45.0) and o.anchor.distance_to(u.anchor) < d and vision.sees(u.side, o):
 			return o
 	return null
 
@@ -275,7 +279,7 @@ func touching_enemy(u: Unit, g: float) -> Unit:
 func assess(u: Unit) -> Dictionary:
 	var out := {who = null, score = 0.0, list = []}
 	for o in units:
-		if o.side == u.side or not o.active():
+		if o.side == u.side or not o.active() or not vision.sees(u.side, o):
 			continue
 		var d := u.gap(o)
 		if d > Config.OFFICER_SIGHT or smoke.sight(u.flag_top(), o.flag_top(), 400.0) != "":
@@ -312,7 +316,7 @@ func _covered(u: Unit, o: Unit) -> bool:
 func open_flanks(u: Unit, f: Vector2) -> int:
 	var c := 0
 	for o in units:
-		if o.side != u.side and o.active() and u.gap(o) < 115.0 and (o.anchor - u.anchor).normalized().dot(f) < 0.34:
+		if o.side != u.side and o.active() and vision.sees(u.side, o) and u.gap(o) < 115.0 and (o.anchor - u.anchor).normalized().dot(f) < 0.34:
 			c += 1
 	return c
 
@@ -331,7 +335,7 @@ func risk(u: Unit, list: Array, f: Vector2) -> float:
 ## Enemy cavalry that is about to hit this unit, or coming round its side.
 func cavalry_coming(u: Unit, d: float) -> Unit:
 	for o in units:
-		if o.side != u.side and o.kind == Unit.Kind.CAV and o.active() and o.menacing():
+		if o.side != u.side and o.kind == Unit.Kind.CAV and o.active() and o.menacing() and vision.sees(u.side, o):
 			var r := o.anchor.distance_to(u.anchor)
 			if r < d and (o.foe == u or r < 55.0):
 				return o
@@ -345,11 +349,11 @@ func pick_target(u: Unit) -> Unit:
 	if art: reach = Config.CANISTER_REACH if u.ammo == "canister" else Config.CANNON_RANGE
 	if art and u.prefer and u.prefer.active():
 		# told to shoot at him and nobody else
-		return u.prefer if u.prefer.state != Unit.St.MELEE and u.gap(u.prefer) < reach else null
+		return u.prefer if vision.sees(u.side, u.prefer) and u.prefer.state != Unit.St.MELEE and u.gap(u.prefer) < reach else null
 	var best: Unit
 	var bs := 1e9
 	for o in units:
-		if o.side == u.side or not o.active():
+		if o.side == u.side or not o.active() or not vision.sees(u.side, o):
 			continue
 		var g := u.gap(o)
 		if g > reach:
@@ -387,6 +391,7 @@ func _blocked(u: Unit, o: Unit) -> bool:
 # ---------------------------------------------------------------- shooting
 
 func shoot(u: Unit, i: int, p: Vector2, dir: Vector2) -> void:
+	u.fired_t = time
 	var t := u.target
 	var h := Terrain.at(p.x, p.y) + 1.45
 	var m := p + dir * 1.5
@@ -444,7 +449,7 @@ func _shot_at_general(u: Unit, p: Vector2, dir: Vector2) -> void:
 ## Can this unit see the enemy general well enough to fire at him?
 func general_in_reach(u: Unit) -> bool:
 	var g := generals[1 - u.side]
-	if not g.up() or u.anchor.distance_to(g.pos) > 65.0:
+	if not g.up() or u.anchor.distance_to(g.pos) > 65.0 or not vision.sees_general(u.side):
 		return false
 	var dir := (g.pos - u.anchor).normalized()
 	if u.form != Unit.Form.SQUARE and dir.dot(u.face) < 0.5:
@@ -476,6 +481,7 @@ func _melee_on_generals() -> void:
 
 ## A rider empties his pistol.
 func pistol(u: Unit, i: int, p: Vector2, dir: Vector2) -> void:
+	u.fired_t = time
 	var m := Vector3(p.x, Terrain.at(p.x, p.y) + 2.1, p.y) + Vector3(dir.x, 0, dir.y) * 1.0
 	smoke.puff(m, dir, 0.24, 1, time)
 	smoke.puff(m, dir, 0.6, 0, time)
@@ -518,6 +524,7 @@ func fire_cannon(u: Unit, g: Dictionary) -> bool:
 	if l > Config.CANNON_RANGE * 1.1:
 		return false
 	var dir := d / l
+	u.fired_t = time
 	var mz := Vector3(p.x, gh + 1.1, p.y) + Vector3(dir.x, 0, dir.y) * 1.8
 	smoke.puff(mz, dir, 1.6, 1, time)
 	_cannon_smoke(mz, dir)
@@ -663,11 +670,11 @@ func on_rout(u: Unit) -> void:
 		var d := o.anchor.distance_to(u.anchor)
 		if o.side == u.side and d < 70.0:
 			o.morale -= 9.0
-		elif o.side != u.side and d < 95.0:
+		elif o.side != u.side and d < 95.0 and vision.sees(o.side, u):
 			o.morale = minf(o.morale + 7.0, o.morale_cap())
 	if u.side == 0:
 		hud.log_line("The %s breaks and runs!" % u.uname, Color(1, 0.45, 0.35))
-	else:
+	elif vision.sees(0, u):
 		hud.log_line("The enemy %s is running!" % u.uname, Color(0.6, 1, 0.6))
 
 func say(s: int, text: String, u: Unit) -> void:
@@ -689,5 +696,5 @@ func on_general_down(g: General) -> void:
 	if g.side == 0:
 		player.fly = g.pos
 		hud.log_line("You are down! Your officers must decide for themselves" if g.lives > 0 else "You have fallen. The officers fight on alone", Color(1, 0.4, 0.3))
-	else:
+	elif vision.sees_general(0):
 		hud.log_line("The enemy general has fallen!", Color(0.6, 1, 0.6))

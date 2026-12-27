@@ -99,6 +99,7 @@ func _ride(u: Unit, o: Dictionary) -> bool:
 		return false
 	var f := Models.figure("aide", side)
 	add_child(f)
+	f.visible = side == 0 or battle.vision.sees_general(0)
 	riders.append({pos = battle.generals[side].pos, u = u, o = o, fig = f})
 	return true
 
@@ -239,14 +240,14 @@ func kill_post() -> void:
 	post_down = 18.0
 	_place()
 	battle.say(side, "The central signalman is dead!", null)
-	battle.say(1 - side, "The enemy signal post is silenced!", null)
+	if battle.vision.post_seen[side]: battle.say(1 - side, "The enemy signal post is silenced!", null)
 
 func _riders(dt: float) -> void:
 	for r: Dictionary in riders.duplicate():
 		var u: Unit = r.u
 		var d: Vector2 = u.anchor - r.pos
 		var dead := u.gone
-		var e: Unit = battle.nearest_enemy_of_side(side, r.pos, 45.0)
+		var e: Unit = battle.nearest_enemy_of_side(side, r.pos, 45.0, true)   # hidden men shoot too
 		if e and randf() < 0.07 * dt:
 			dead = true
 			battle.say(side, "The rider to the %s was shot down" % u.uname, null)
