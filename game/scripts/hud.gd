@@ -14,7 +14,7 @@ const TIPS := ["Look at an enemy, hold Q and push up: Attack. Your officers do t
 		"",
 		"Pin the enemy from the front, then send someone round his flank.",
 		"High ground shoots and fights better. Climbing and running tire men.",
-		"Hills and groves hide troops. A closed eye means: he can't see them.",
+		"Hills, trees and standing still hide troops. Closed eye: not seen.",
 		"A pale outline shows where a hidden enemy was last seen.",
 		"Muskets: deadly at 25 m, fair at 50 m, poor at 100 m.",
 		"A company near a fence takes cover behind it.",

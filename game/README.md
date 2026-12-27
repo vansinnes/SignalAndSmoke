@@ -62,6 +62,8 @@ Every battle gets a new field: grass plains, hill country or farmland. Press N w
 
 ## Seeing and hiding
 - You only see enemies that your own men or you can see. Hills and groves hide them, and hide your men from the enemy too.
+- Troops who stand still and hold their fire are only spotted from about 250 m, marching or firing ones from 420 m. In a
+  grove it is 45 m, until they fire.
 - A closed eye beside a unit's number, and "hidden" on its card, mean that the enemy does not see it.
 - A pale outline on the ground shows where a hidden enemy was last seen, and how long ago. It fades after a minute and a
   half. You can order Attack, Charge or Flank against it.
