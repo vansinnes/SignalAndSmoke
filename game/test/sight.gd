@@ -70,7 +70,9 @@ func _ready():
 	us = pair([1, 11], [[Vector2(0, 90), N], [Vector2(0, -200), S]], hill); us[0]._apply({type = "attack", foe = us[1]}); run(5); ok("attack on someone never seen: goes to look", us[0].state == 1 and us[0].goal.y < 0)
 	us = pair([1, 11], [[Vector2(0, 90), N], [Vector2(0, -90), S]], hill); us[0]._apply({type = "attack"}); run(1); ok("attack with nobody in sight: stays", us[0].state == 0 and us[0].plan == "hold")
 	# news
-	us = pair([1, 11, 12], [[Vector2(0, 90), N], [Vector2(0, -90), S], [Vector2(60, -90), S]], hill); var lines = b.hud.get("log_lines"); us[1].rout(); run(0.5); print("INFO rout of a hidden unit done, visible ", us[1].visible)
+	us = pair([1, 11, 12], [[Vector2(0, 90), N], [Vector2(0, -90), S], [Vector2(60, -90), S]], hill); us[1].rout(); var heard = func(): return b.hud.lines.any(func(l): return "is running" in l.t)
+	ok("the rout of a hidden unit is not told", not heard.call()); flat(); b.vision.look_now(); us[2].rout(); ok("one we see is", heard.call())
+	us = pair([1, 11, 12], [[Vector2(0, 90), N], [Vector2(0, -90), S], [Vector2(60, -90), S]], hill)
 	b.over = true; b.vision.look_now(); ok("everything shows when it is over", us[2].visible and us[1].visible and b.generals[1].visible and b.vision.sees(0, us[2]))
 	# deployment
 	b.free(); b = null; Terrain.want = "hills"; Terrain.want_seed = 7; b = load("res://main.tscn").instantiate(); add_child(b); b.set_process(false); b.set_physics_process(false)
