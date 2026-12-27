@@ -192,6 +192,7 @@ const GENERAL_GOOD_HILL := 2.5        # metres his line must look down on the ap
 const GENERAL_REMEMBERS := 60.0       # seconds he trusts the place where he last saw a unit
 const GENERAL_SPACING := 42.0         # metres from company to company in his line
 const GENERAL_BOUND := 45.0           # the line goes forward this far, then waits for the slowest
+const GENERAL_WHEEL := 0.2            # radians the line turns at each bound
 const GENERAL_CONTACT := 125.0        # an enemy this near and the companies fight instead of marching
 const GENERAL_RECEIVES := {attacker = 25.0, careful = 60.0, schemer = 40.0}   # seconds he stands and shoots at an enemy who comes on
 const GENERAL_LIKES_FENCES := 0.8     # a company behind a fence is worth this many metres of height

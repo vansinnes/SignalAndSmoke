@@ -99,17 +99,19 @@ func _begin() -> void:
 
 func _plan_ambush() -> void:
 	var eyes := plan.likely_eyes()
-	var pick: Array = _all(Unit.Kind.CAV).filter(func(u: Unit) -> bool: return u != scout)
+	# rather the heavy cavalry, but the light has another wing with other ground
+	var pick: Array = _all(Unit.Kind.CAV)
+	if pick.size() > 1 and pick[0] == scout: pick.reverse()
 	var saved: Array = _all(Unit.Kind.INF).filter(func(u: Unit) -> bool: return u.is_reserve)
 	if pick.is_empty() or randf() < Config.GENERAL_RESERVE_HIDES: pick = saved + pick
 	else: pick.append_array(saved)
 	for u: Unit in pick:
 		var wing := signf(u.anchor.x) if u.anchor.x != 0.0 else 1.0
 		var at := plan.hide_spot(u.anchor, wing, 230.0 if u.kind == Unit.Kind.CAV else 120.0, eyes)
-		if at == Vector2.INF and u.kind == Unit.Kind.CAV: at = plan.hide_spot(u.anchor, -wing, 330.0, eyes)
 		if at != Vector2.INF:
 			ambush = u
 			ambush_at = at
+			if u == scout: scout = null   # the other squadron does the riding then
 			return
 	style = "attacker"   # nowhere to hide on this field, so he makes no tricks
 	advance_at = Config.GENERAL_FORMS_UP[style] + randf_range(-4.0, 8.0)
@@ -258,7 +260,7 @@ func _command_line() -> bool:
 			if not attacking or t - sent_t < 12.0:
 				return false
 			# everyone who is free goes in at the same moment
-			var foes := _share_out(line.filter(func(u: Unit) -> bool: return _free(u) and u.target == null and u.morale > 45.0 and not u.plan in ["attack", "flank", "vcharge"] and t - float(last.get(u, -99.0)) > 6.0))
+			var foes := _share_out(line.filter(func(u: Unit) -> bool: return _free(u) and u.target == null and u.morale > 45.0 and not u.plan in ["attack", "flank", "vcharge"] and not _pending(u) and t - float(last.get(u, -99.0)) > 6.0))
 			if foes.size() < 2:
 				return false
 			sent_t = t
@@ -307,11 +309,16 @@ func _next_bound(line: Array) -> void:
 		c /= k
 		goal = plan.approach(c, line_at, Config.GENERAL_CONTACT - 25.0)
 		if line_at.distance_to(goal) < 8.0: goal = c   # nothing here, look closer
-		line_face = (line_face + (c - line_at).normalized() * 0.8).normalized()
+		_wheel(c - line_at)
 	else:
 		goal = _hunt(line_at)
-		line_face = (line_face + (goal - line_at).normalized() * 0.5).normalized()
+		_wheel(goal - line_at)
 	line_at += (goal - line_at).limit_length(Config.GENERAL_BOUND)
+
+## The whole line turns only a little at each bound, or the wings can't keep up.
+func _wheel(to: Vector2) -> void:
+	if to.length() > 8.0:
+		line_face = line_face.rotated(clampf(line_face.angle_to(to), -Config.GENERAL_WHEEL, Config.GENERAL_WHEEL)).normalized()
 
 ## Nothing in sight: straight on to the enemy's side of the field, then from corner to corner.
 func _hunt(from: Vector2) -> Vector2:
@@ -363,12 +370,12 @@ func _command_ambush() -> bool:
 		return false
 	var e := _nearest(ambush.anchor, false, true)
 	var near := 999.0 if e.is_empty() else ambush.anchor.distance_to(e.at)
-	var found := near < 60.0 or (ambush.under_fire < 2.0 and t > 20.0)
+	var found := near < 60.0 or (ambush.under_fire < 2.0 and near < 120.0)
 	var now := found or (engaged_t > 0.0 and t > engaged_t + 12.0) or t > Config.GENERAL_LATEST
 	if now:
 		var foe := _best_prey(ambush)
-		if foe == null and not found and t < Config.GENERAL_LATEST:
-			return false   # he can't see anyone to strike at yet
+		if (foe == null or foe.kind == Unit.Kind.CAV) and not found and t < Config.GENERAL_LATEST:
+			return false   # he can't see anyone worth it yet
 		var u := ambush
 		ambush = null
 		if u.is_reserve: raised[u] = true
@@ -386,13 +393,13 @@ func _command_ambush() -> bool:
 	ambush_look -= think
 	if ambush_look > 0.0 or ambush.state != Unit.St.HOLD:
 		return false
-	ambush_look = 6.0
+	ambush_look = 3.0
 	var eyes: Array[Vector2] = []
 	for k: Dictionary in known: eyes.append(k.at)
 	if eyes.is_empty() or plan.hidden(ambush.anchor, eyes):
 		return false
 	var at := plan.hide_spot(ambush.anchor, signf(ambush.anchor.x), 130.0 if ambush.kind == Unit.Kind.CAV else 60.0, eyes)
-	ambush_look = 25.0
+	ambush_look = 10.0
 	if at == Vector2.INF or at.distance_to(ambush.anchor) < 12.0:
 		return false
 	ambush_at = at
@@ -418,6 +425,7 @@ func _prey_score(u: Unit, f: Unit) -> float:
 	if f.kind == Unit.Kind.ART: s += 25.0
 	if (u.anchor - f.anchor).normalized().dot(f.face) < 0.3: s += 25.0
 	if f.state == Unit.St.MELEE: s += 15.0
+	if f.kind == Unit.Kind.CAV: s -= 30.0   # chasing horsemen across the field wins nothing
 	if _steady(f): s -= maxf(0.0, _climb(u, f)) * 2.0
 	return s
 
@@ -449,7 +457,7 @@ func _ride(g: General) -> void:
 # ---------------------------------------------------------------- one unit at a time
 
 func _decide(u: Unit) -> Dictionary:
-	if t - float(last.get(u, -99.0)) < 6.0 or u.state == Unit.St.MELEE:
+	if t - float(last.get(u, -99.0)) < 6.0 or u.state == Unit.St.MELEE or _pending(u):
 		return {}
 	if u.is_reserve and not raised.has(u):
 		return _reserve(u)
@@ -457,6 +465,11 @@ func _decide(u: Unit) -> Dictionary:
 		Unit.Kind.CAV: return _cavalry(u)
 		Unit.Kind.ART: return _guns(u)
 	return _company(u)
+
+## Is an order still on its way to this unit?
+func _pending(u: Unit) -> bool:
+	var net: SignalNet = battle.nets[side]
+	return not u.orders.is_empty() or net.msgs.any(func(m: Dictionary) -> bool: return m.to.has(u)) or net.riders.any(func(r: Dictionary) -> bool: return r.u == u)
 
 func _eyes() -> Array[Vector2]:
 	var out: Array[Vector2] = []
@@ -502,7 +515,7 @@ func _cavalry(u: Unit) -> Dictionary:
 	# one unit guards the infantry against your cavalry, the other looks for a flank
 	var foe_cav: bool = known.any(func(k: Dictionary) -> bool: return k.u.kind == Unit.Kind.CAV)
 	var others := _all(Unit.Kind.CAV).size() > 1
-	if u != scout and (foe_cav or (others and phase != Phase.FIGHT)) and t < cav_at + 110.0:
+	if (u != scout or ambush != null) and (foe_cav or (others and phase != Phase.FIGHT)) and t < cav_at + 110.0:
 		return {type = "counter"} if foe_cav and t > 32.0 and u.state == Unit.St.HOLD and not u.guard else _keep_up(u)
 	if e.is_empty():
 		return _keep_up(u)

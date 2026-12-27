@@ -41,6 +41,9 @@ func add(side, style):
 func tick():
 	b._physics_process(1.0/60)
 	for g in b.generals: g.step(1.0/60)
+func run_for(t):
+	var e = b.time + t
+	while b.time < e: tick()
 func _ready():
 	var args = OS.get_cmdline_user_args()
 	if args.size() > 0 and args[0] == "versus": versus(int(args[1]), int(args[2]), args[3] if args.size() > 3 else "")
@@ -58,10 +61,15 @@ func styles(only):
 			if out > 0.0 and not a.scouting and back < 0.0: back = b.time
 		ok("scout sent out at %d s, reached z = %d, called back at %d s" % [out, far, back], out > 0 and out < 25 and far > -60 and back > 55)
 		ok("the line went on: %d m from where it began" % (a._middle(a._line()).y + 105), a._middle(a._line()).y > -80)
+		var tricks = 0
+		for k in 6:
+			fresh("hills", 41); Config.level = 0; a = add(1, "" if k < 3 else "schemer"); run_for(0.1); tricks += int(a.style != "attacker" or a.ambush != null)
+		ok("easy: always the plain attacker", tricks == 0)
 	for kind in ["plains", "hills", "farmland"]:
 		for style in ["attacker", "careful", "schemer"]:
 			if only != "" and only != style: continue
 			var sd = 40 + ["plains", "hills", "farmland"].find(kind)
+			if style == "schemer" and kind != "hills": sd = {plains = 7, farmland = 4}[kind]   # a field with somewhere to hide
 			fresh(kind, sd); add(0, ["careful", "attacker", "attacker"][randi() % 3]); var a = add(1, style)
 			var spread = 0.0; var ns = 0; var worst = 0.0; var hid = 0; var wait = 0; var name = ""; var struck = -1.0; var moved = -1.0; var strong = false; var next = 0.0; var sent = 0
 			var amb = null
@@ -79,13 +87,13 @@ func styles(only):
 					var lo = 1e9; var hi = -1e9
 					for u in a._line(): var d = u.anchor.dot(a.line_face); lo = minf(lo, d); hi = maxf(hi, d)
 					spread += hi - lo; ns += 1; worst = maxf(worst, hi - lo)
-				if a.ambush and a.ambush.state == 0 and b.time > 10.0 and a.ambush.anchor.distance_to(a.ambush_at) < 5.0:
+				if a.ambush and a.ambush.state == 0 and b.time > 10.0 and a.contact_t < 0 and a.ambush.anchor.distance_to(a.ambush_at) < 5.0:
 					wait += 1
 					if not b.vision.sees(0, a.ambush): hid += 1
-			print("INFO %-9s %-9s ended %d s, win %d, advanced at %d, contact %d, fire %d, strong %s, spread %.1f m (worst %.1f), flag messages %d, line shot %d lost %d" % [kind, style, b.time, b.winner, moved, a.contact_t, a.engaged_t, strong, spread / maxi(ns, 1), worst, sent, kills(1), kills(0)])
+			print("INFO %-9s %-9s ended %d s, win %d, advanced at %d, contact %d, fire %d, strong %s, spread %.1f m (worst %.1f), flag messages %d, line shot %d lost %d" % [kind, a.style, b.time, b.winner, moved, a.contact_t, a.engaged_t, strong, spread / maxi(ns, 1), worst, sent, kills(1), kills(0)])
 			ok("%s %s ends in time" % [kind, style], b.over and b.time < 660)
 			if style == "schemer":
-				if amb: print("INFO   hidden: %s at %s, out of sight %d of %d s, struck at %d s" % [name, a.ambush_at, hid, wait, struck]); ok("hidden while it waits", wait == 0 or hid > wait * 0.8)
+				if amb: print("INFO   hidden: %s at %s, out of sight %d of %d s, struck at %d s" % [name, a.ambush_at, hid, wait, struck]); ok("hidden from arrival until the armies meet", wait > 5 and hid > wait * 0.8)
 				else: print("INFO   nowhere to hide on this field")
 var tr := 0.0
 func trace(s):
