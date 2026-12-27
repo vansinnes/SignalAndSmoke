@@ -72,4 +72,14 @@ func _ready():
 	many(16, "shaken square"); many(15, "shaken square")
 	var x = horse(6, 15); ok("horse rides through horse, heavy beats light", x[1] and x[0] >= TRIES * 0.7); horse(5, 15); horse(15, 5); horse(6, 16); horse(16, 6)
 	get_tree().quit()
-func film(): pass
+## dragoons through a line, seen from the side at eye height
+func film():
+	seed(3); fresh(); var u = b.units; var inf = u[1]; var c = u[16]; only([inf, c])
+	put(inf, Vector2(0, 30), N); put(c, Vector2(0, -50), S); inf.may_turn = false
+	c._apply({type = "charge", foe = inf}); var eye = Vector3(13.5, 1.8, 24.5); var at = Vector3(5, 0.9, 31.5)
+	while c.state == 2: b._physics_process(1.0 / 60); inf.alarm = -99.0
+	for k in 8:
+		await snap("imp%d" % k, eye, at, 55)
+		print("INFO picture %d: t %.1f state %d%d, down %d, lost %d/%d" % [k, b.time, c.state, c.brk, Array(inf.down).filter(func(d): return d > 0.0).size(), inf.losses, c.losses])
+		run([0.45, 0.25, 0.25, 0.3, 0.4, 0.9, 1.2, 0.1][k])
+	await snap("imp_far", Vector3(45, 14, 20), Vector3(0, 0, 60), 60)

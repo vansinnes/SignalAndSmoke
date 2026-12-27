@@ -117,6 +117,7 @@ var far_side := 0.0        # where the ranks they hit end, measured along rush
 var imp_loss := 0.0        # speed a rider loses for every man he hits
 var imp_floor := 0.0       # but never below this
 var imp_price := 0.0       # chance that hitting a man brings the horse down
+var imp_front := 1.0       # 1 if they rode at his front, 0 for side and rear
 var stuck_t := 0.0         # how long this hand to hand fight has lasted
 var pull_at := 10.0        # riders who get nowhere turn back after this long
 var clear_look := 0.0      # riding clear: next time they look out for others in the way
@@ -2135,6 +2136,7 @@ func _ride_into(f: Unit, dir: Vector2, v: float, loaded: float, busy: bool) -> v
 	var big := heavy()
 	var front := smoothstep(0.25, 0.7, -dir.dot(f.face))
 	if f.form == Form.SQUARE: front = 1.0
+	imp_front = front * (0.4 if f.form == Form.COLUMN else 1.0)
 	var steady := smoothstep(Config.IMPACT_WEAK, Config.IMPACT_FIRM, f.morale)
 	var shock := (1.0 + Config.HIGH_SHOCK * edge) * v / Config.CAV_CHARGE
 	if f.kind == Kind.CAV:
@@ -2145,15 +2147,16 @@ func _ride_into(f: Unit, dir: Vector2, v: float, loaded: float, busy: bool) -> v
 	else:
 		# how hard it is to get through these men: 1 is a fresh line that faces them with loaded muskets
 		var hard := lerpf(Config.IMPACT_SOFT, 1.0, steady) * lerpf(Config.IMPACT_SIDE, 1.0, front) * lerpf(Config.IMPACT_EMPTY, 1.0, loaded)
-		hard *= lerpf(0.5, 1.0, clampf(f.n / 100.0, 0.0, 1.0)) * (1.0 - 0.3 * f.tired) * (1.0 - 0.2 * edge)
+		hard *= lerpf(0.5, 1.0, clampf(f.n / 100.0, 0.0, 1.0)) * (1.0 - 0.3 * f.tired) * (1.0 - Config.IMPACT_SLOPE * edge)
 		if f.form == Form.COLUMN: hard *= Config.IMPACT_COLUMN
 		if busy or f.reel > 0.0: hard *= Config.IMPACT_BUSY
 		if f.form == Form.SQUARE and f.form_t < 4.0: hard *= 0.8
 		if not big: hard *= Config.IMPACT_LIGHT
 		imp_loss = Config.IMPACT_LOSS * hard
 		imp_floor = Config.CAV_CHARGE * maxf(0.0, Config.IMPACT_FLOOR - hard)
-		imp_price = Config.IMPACT_PRICE * front * steady * lerpf(0.5, 1.0, loaded)
-		f.morale -= ((Config.IMPACT_SHOCK_HEAVY if big else Config.IMPACT_SHOCK_LIGHT) * (1.0 - 0.6 * f.cover) + Config.IMPACT_SHOCK_SIDE * (1.0 - front * (0.4 if f.form == Form.COLUMN else 1.0))) * shock
+		imp_price = Config.IMPACT_PRICE * front * steady * lerpf(0.5, 1.0, loaded) * (1.0 - Config.IMPACT_SLOPE * edge)
+		f.morale -= ((Config.IMPACT_SHOCK_HEAVY if big else Config.IMPACT_SHOCK_LIGHT) * (1.0 - 0.6 * f.cover) + Config.IMPACT_SHOCK_SIDE * (1.0 - imp_front)) * shock
+		imp_front *= lerpf(0.6, 1.0, steady)   # riding through frightened men tells more
 	if not busy: f.brunt = -dir
 	state = St.BREAK
 	brk = 0
@@ -2204,6 +2207,8 @@ func _ride_in(dt: float) -> void:
 	drive = rush * charge_v * 0.8
 	if f.gone or f.n == 0:
 		_get_clear(1.0)
+	elif brk_t > 1.0 and _run_them_down(f):
+		return
 	elif f.kind == Kind.CAV:
 		# horse against horse: through each other, then turn round and fight it out
 		if (riding == 0 and brk_t > 1.2) or brk_t > 2.2:
@@ -2213,6 +2218,7 @@ func _ride_in(dt: float) -> void:
 		var ours := "The %s ride right through the enemy %s!" % [uname, f.uname]
 		battle.say(side, ours, self)
 		battle.say(f.side, "The enemy %s ride right through the %s!" % [uname, f.uname], f)
+		f.morale -= Config.IMPACT_ROLLED * (1.0 - imp_front)
 		if f.form == Form.SQUARE: f.morale -= Config.IMPACT_SQUARE   # a square with horsemen inside is lost
 		_get_clear(1.0)
 	elif riding == 0 or brk_t > 7.0:
@@ -2275,7 +2281,7 @@ func _ram(i: int, j: int, f: Unit, side_off: float) -> bool:
 	var c := (Config.IMPACT_KILL_HEAVY if heavy() else Config.IMPACT_KILL_LIGHT) * hard
 	if f.kind == Kind.CAV:
 		c = Config.IMPACT_KILL_HORSE * hard * (1.0 if heavy() == f.heavy() else (1.5 if heavy() else 0.6))
-	if randf() < c * Config.skill(side):
+	if randf() < c * Config.skill(side) * (1.0 + Config.HIGH_BLOW * edge):
 		f.kill(j, f.anchor - rush * 40.0)
 		kills[i] += 1
 		kills_total += 1
@@ -2320,7 +2326,7 @@ func _get_clear(ahead: float) -> void:
 	var c := Vector2.ZERO
 	for i in n:
 		c += pos[i]
-		push[i] = -randf_range(0.3, 2.2) if push[i] < 0.0 else 0.0
+		push[i] = -randf_range(0.2, 1.6) if push[i] < 0.0 else 0.0
 	state = St.BREAK
 	brk = 1
 	brk_t = 0.0
@@ -2349,6 +2355,7 @@ func _ride_clear(dt: float) -> void:
 	for i in n:
 		if push[i] < 0.0: push[i] = minf(0.0, push[i] + dt)
 	if foe and (foe.gone or foe.n == 0): foe = null
+	if foe and _run_them_down(foe): return
 	if foe and brk_t < 5.0: _plough(foe, true)
 	if foe and brk_t > 2.0: _let_go(foe)
 	clear_look -= dt
@@ -2365,6 +2372,13 @@ func _ride_clear(dt: float) -> void:
 		brk_t = 0.0
 		drive = Vector2.ZERO
 		push.fill(0.0)
+
+## The formation they rode into has broken: no need to rally first, after them!
+func _run_them_down(f: Unit) -> bool:
+	if not f.fleeing() or not _give_chase(f):
+		return false
+	push.fill(0.0)
+	return true
 
 ## Turn round, find the ranks again, let the horses blow.
 func _reform(dt: float) -> void:
@@ -2536,7 +2550,7 @@ func tick(dt: float) -> void:
 				var oq := off[s]
 				dv = anchor + r * oq.x - face * oq.y - p
 				want = dv.limit_length(2.0)
-			elif brace and dl > 3.5:
+			elif brace and dl > 2.6:
 				want = Vector2.ZERO   # they brace themselves where they stand
 			elif dl > reach:
 				want = look_dir * (fast if cavalry else Config.RUN * 0.75) * (0.8 + 0.4 * skill[i])

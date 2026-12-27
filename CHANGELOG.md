@@ -1,9 +1,15 @@
 # Patch notes
 
-## Next patch
+## 27 December 2026: Cavalry with Weight
 
 ### New
 - **Move here:** hold the left button and drag to choose which way they face. Z, X and C choose line, column or square for when they get there.
+- **Charges have weight:** cavalry rides into and through the ranks. Men are killed, thrown to the ground or pushed aside, and the thrown ones get up again.
+- **Heavy cavalry** breaks through a steady line at a price. **Light cavalry** is stopped by one, but rides through from the side or rear.
+- **After the breakthrough** the riders gather behind the enemy and form up again. Riders who are stuck pull out by themselves.
+- **A line that is ridden through** needs 10 to 15 seconds to close its ranks, and doesn't fire until then.
+- **Cavalry against cavalry:** both sides ride through each other, then turn and fight. Heavy beats light.
+- **Squares:** heavy cavalry can break a shaken square, or one that is still forming.
 - **Pursuit:** cavalry rides after broken units and cuts them down. Light cavalry is faster, goes further and kills about twice as many as heavy cavalry.
 - **Charge or Flank a running enemy:** look at him with cavalry chosen, the crosshair says "running".
 - **Cut to pieces:** a unit ridden down below a quarter of its men never comes back. Men who are being chased can't rally.
