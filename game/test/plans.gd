@@ -8,24 +8,29 @@ func give(u, type, foe = null):
 	if foe: o.foe = foe
 	b.nets[0].send([u], type, {u: o})
 func _ready():
-	var a = OS.get_cmdline_user_args(); var won = 0; var n = 0; var mine = 0; var his = 0
+	var a = OS.get_cmdline_user_args(); var won = 0; var n = 0; var mine = 0; var his = 0; var firsts = 0.0; var chaoses = 0.0
 	for sd in range(int(a[1]), int(a[2]) + 1):
 		seed(sd); Terrain.want = Terrain.KINDS[sd % 3]; Terrain.want_seed = sd
 		b = load("res://main.tscn").instantiate(); add_child(b); b.set_physics_process(false); b.set_process(false); b.player.set_process(false)
 		b.begun = true; b.running = true; Config.level = 1
 		if a[0] == "general":
 			var c = CommanderAI.new(); c.side = 0; c.battle = b; b.ais.append(c)
-		var next = 1.0; var last = {}
+		var next = 1.0; var last = {}; var first = 0.0; var chaos = 0.0
 		while not b.over and b.time < 600:
 			b._physics_process(1.0 / 60)
 			for g in b.generals: g.step(1.0 / 60)
-			if b.time > next: next += 2.0; plan(a[0], last)
+			if b.time > next:
+				next += 2.0; plan(a[0], last)
+				var busy = b.units.filter(func(u): return u.side == 0 and u.kind == 0 and not u.is_reserve and (u.state == 3 or u.target != null and u.under_fire < 5.0)).size()
+				if first == 0.0 and busy >= 1: first = b.time
+				if chaos == 0.0 and busy >= 3: chaos = b.time
+		firsts += first; chaoses += chaos
 		won += int(b.winner == 0); n += 1
 		for u in b.units:
 			if u.side == 0: mine += u.losses
 			else: his += u.losses
 		b.free()
-	print("PLAN %s won %d of %d, lost %d, enemy lost %d" % [a[0], won, n, mine / n, his / n])
+	print("PLAN %s won %d of %d, lost %d, enemy lost %d; first company in the fight after %d s, three of them after %d s" % [a[0], won, n, mine / n, his / n, firsts / n, chaoses / n])
 	get_tree().quit()
 func plan(p, last):
 	if p == "general" or p == "nothing" or not b.generals[0].up(): return

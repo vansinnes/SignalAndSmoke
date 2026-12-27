@@ -301,7 +301,7 @@ func _cards(w: float, h: float) -> void:
 					var shot: String = {auto = "", ball = "Ball: ", canister = "Canister: "}[u.ammo]
 					if u.lane_blocked: st = "Own men in the way"
 					elif u.target: st = shot + ("target" if u.prefer == u.target else "free") + ", %d m" % int(u.gap(u.target))
-					else: st = shot + ("out of range" if u.prefer else ("waiting" if u.ammo == "canister" else "no target"))
+					else: st = shot + (("out of range" if battle.vision.sees(0, u.prefer) else "out of sight") if u.prefer else ("waiting" if u.ammo == "canister" else "no target"))
 				if u.plan == "attack" and u.state in [Unit.St.MOVE, Unit.St.HOLD] and u.kind == Unit.Kind.INF: st = "Attack: " + st.to_lower()
 				elif u.plan == "vcharge" and u.state in [Unit.St.MOVE, Unit.St.HOLD]: st = ["Closing in", "Making ready", "Volley!"][u.salvo]
 				elif u.plan == "flank" and u.kind == Unit.Kind.INF: st = "Flanking"
