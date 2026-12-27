@@ -3,7 +3,7 @@ extends Node
 var b
 func _ready():
 	seed(3)
-	b = load("res://main.tscn").instantiate()
+	Terrain.want = "classic"; b = load("res://main.tscn").instantiate()
 	add_child(b)
 	b.set_physics_process(false); b.set_process(false); b.player.set_process(false)
 	await frames(3)

@@ -18,6 +18,7 @@ def palette(nat, kind="line"):
     if kind == "dragoon": p.update(Coat="#2f5a3c" if nat == 0 else "#a3231f", Facing="#a92c2f" if nat == 0 else "#27356b", Trousers="#d9d2c0" if nat == 0 else "#6e7075", Lace="#ded8c8", Horse="#5e3c28" if nat == 0 else "#3f3029")
     if kind == "general": p.update(Lace="#d8a93e", Trousers="#e2dccb", Facing="#a92c2f" if nat == 0 else "#27356b", Horse="#cfcac0" if nat == 0 else "#8a5530", Plume="#b3262a", Hair="#4a3a2e" if nat else "#8d8a84")
     if kind == "aide": p.update(Coat="#3b5f9a" if nat == 0 else "#a3231f", Facing="#a92c2f" if nat == 0 else "#c9a03a", Lace="#d8a93e", Horse="#85552f")
+    if kind == "farm": p.update(Coat="#847f70", Trousers="#9c9583", Wood="#9b8a74", Canvas="#b89a50", White="#d8ccae", Facing="#874a33")
     if kind == "tree": p.update(Coat="#4c6a2c", Wood="#5b4431")
     return p
 _mats = {}

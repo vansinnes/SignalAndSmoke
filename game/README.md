@@ -24,6 +24,7 @@ mouse towards an order and let go. Time crawls while the wheel is open.
 |---|---|
 | Attack | Infantry: advance on the enemy you look at, line up, fire at 45 m, charge if he wavers |
 | Charge | Straight in with bayonet or sabre |
+| Volley and charge | Infantry: close in at the quick step to 26 m, fire both front ranks at once, then the bayonet |
 | Flank | Go round his side. Infantry fires into it, cavalry charges it |
 | Skirmish | Cavalry fires pistols at 50 m, rides out to 150 m, lines up, reloads, repeats |
 | Counter-flank | Cavalry hunts enemy cavalry, infantry squares at once when cavalry comes |
@@ -33,6 +34,20 @@ mouse towards an order and let go. Time crawls while the wheel is open.
 | Battery: Ball shot, Canister shot | Fix the shot. Canister waits until someone is within 160 m |
 
 The wheel only shows what the chosen unit can do.
+
+**Move here** gives you a circle with a cross on the ground. Left click sends them there, the mouse wheel turns
+their front, Esc cancels. It turns green when they will stand behind a fence.
+Esc goes one step back at a time: stop pointing, let go of the chosen units, open the menu.
+
+## The field
+Every battle gets a new field: grass plains, hill country or farmland. Press N while placing your army for another one.
+- Soldiers hop fences, horses jump them, guns drive through them and cannon balls smash them.
+- Officers put their men behind a fence or stone wall within 10 m when an enemy is in sight. A wall roughly halves
+  the losses from musketry in front (`COVER`), rails help a little less. It does nothing against a flank attack.
+
+## Guns under attack
+When an enemy comes within 25 m the gunners leave the guns, take up muskets and fight like infantry.
+They go back to the guns when nobody is near any more.
 
 F opens the drill book with the detailed orders (paces, formations, volleys).
 Officers turn only when it makes them safer, and never if it opens a flank. A line in a close
@@ -64,6 +79,8 @@ Runs slowly in heavy smoke? Lower `SMOKE` in `scripts/config.gd`.
 | `scripts/general.gd` | The general, his flagman, rally and sabre |
 | `scripts/commander_ai.gd` | The enemy general |
 | `scripts/battle.gd` | Army setup (`_army`), shooting, cannons, victory |
+| `scripts/terrain.gd` | Makes the fields: hills, road, crops, fences |
+| `scripts/scenery.gd` | Ground, fences, trees and farms you see |
 | `scripts/player.gd` | Camera, keys and orders |
 | `scripts/loading.gd`, `art/splash.png` | Loading screen. Replace the picture to change it (16:9) |
 | `scripts/deploy.gd` | Placing the army before the battle |

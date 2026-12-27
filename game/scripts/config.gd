@@ -26,6 +26,8 @@ const MUSKET_RANGE := 100.0
 const AIM_METRES := [0.0, 25.0, 50.0, 75.0, 100.0, 130.0]
 const AIM_CHANCE := [0.42, 0.28, 0.10, 0.045, 0.015, 0.0]
 const RELOAD_TIME := 10.0
+const VOLLEY_SHOCK := 15.0     # morale the enemy loses when a whole company fires at once and comes on with the bayonet
+const VOLLEY_CHARGE := 26.0    # Volley and charge: the company halts here, fires both ranks and goes in
 const RANKS_FIRING := 2       # front rank fires and kneels, second fires over it, the rest wait
 
 # cannons
@@ -36,6 +38,13 @@ const CANNON_RELOAD := 17.0
 const BALL_MAX_HITS := 4
 const CANISTER_HITS := 0.24     # chance per pellet, 24 pellets
 const BALL_SPEED := 125.0
+const GUNS_LOST_AT := 25.0     # an enemy this close and the gunners take up muskets
+const GUNS_BACK_AT := 40.0     # they return to the guns when nobody is this near
+
+# fences
+const COVER := 0.55            # how much a stone wall lowers the chance to be hit from the front. Rails do 3/4 of it
+const COVER_REACH := 10.0      # officers use a fence this close
+const HOP := 0.7               # seconds to get over
 
 # cavalry against infantry
 const CHARGE_FEAR := 1.6       # morale per second while a charge is coming at you

@@ -50,7 +50,7 @@ vec3 on(float a, vec3 o, float y, float z) { return vec3(0.0, y * cos(a) - z * s
 // weapon angle a, weapon position o, right hand rt, left hand lt
 void pose(int st, float age, float sw, float seed, out float a, out vec3 o, out vec3 rt, out vec3 lt) {
 	float ram = 0.5 + 0.5 * sin(age * 4.5);
-	if (st == 5) { // running away, weapon thrown down
+	if (st == 5 || st == 2) { // running away, weapon thrown down
 		a = 0.0; o = vec3(0.0, -50.0, 0.0);
 		rt = vec3(0.27, 1.18 + 0.12 * sw, -0.26 - 0.22 * sw); lt = vec3(-0.27, 1.18 - 0.12 * sw, -0.26 + 0.22 * sw);
 		return;
@@ -84,6 +84,16 @@ void pose(int st, float age, float sw, float seed, out float a, out vec3 o, out 
 		a = 0.0; o = vec3(0.0); rt = vec3(0.04, 1.32, -0.30); lt = vec3(-0.02, 1.08, -0.30);
 		return;
 	}
+	if (st == 13) { // crouching behind cover, musket across the knee
+		a = -0.55; o = vec3(0.21, 0.52, 0.10);
+		rt = on(a, o, 0.42, 0.0); lt = on(a, o, 0.86, 0.0);
+		return;
+	}
+	if (st == 11) { // over a fence, musket at the trail, one hand on the rail
+		a = -1.35; o = vec3(0.30, 0.86, 0.52);
+		rt = on(a, o, 0.62, 0.0); lt = vec3(-0.32, 0.80, -0.24);
+		return;
+	}
 	if (st == 8) { // reloading on one knee, butt to the rear
 		a = -0.65; o = vec3(0.20, 0.46, 0.45);
 		rt = on(a, o, 1.47 + 0.16 * ram, 0.02); lt = on(a, o, 0.90, 0.0);
@@ -113,7 +123,12 @@ void vertex() {
 		float amp = smoothstep(0.15, 1.6, sp) * (run ? 0.85 : 0.5);
 		float sw = sin(ph) * amp;
 		// kneel: 0 standing, 1 right knee on the ground
-		float kneel = st == 8 ? smoothstep(0.05, 0.55, age) : (st == 9 ? 1.0 - smoothstep(0.0, 0.42, age) : 0.0);
+		float kneel = st == 8 || st == 13 ? smoothstep(0.05, 0.55, age) : (st == 9 ? 1.0 - smoothstep(0.0, 0.42, age) : 0.0);
+		// hopping a fence: spring, knees up, land
+		float hk = st == 11 || st == 2 ? clamp(age / 0.7, 0.0, 1.0) : 0.0;
+		float air = sin(3.14159 * hk);
+		amp *= 1.0 - air;
+		sw *= 1.0 - air;
 		// wounded men writhe, weaker and weaker, and at last lie still
 		float kind = floor(INSTANCE_CUSTOM.w / 256.0), wk = 0.0, w1 = 0.0, w2 = 0.0;
 		if (st == 12) {
@@ -130,6 +145,7 @@ void vertex() {
 			else if (kind < 1.5) bend = left ? 0.38 + 0.28 * w1 : 0.22 + 0.22 * w2;
 			else bend = left ? 0.95 + 0.16 * w1 : 0.85 + 0.18 * w2;
 			bend *= wk;
+			bend += (left ? 1.35 : 1.2) * sin(3.14159 * clamp(left ? hk * 1.15 : hk * 1.15 - 0.15, 0.0, 1.0));
 			float lift = (left ? cos(ph) : -cos(ph)) * amp;
 			if (part > 2) rx(p, n, vec3(0.0, 0.48, 0.0), -max(0.0, lift) * 1.5 - 0.06 * amp - 1.5 * kneel - bend * 1.45);
 			rx(p, n, vec3(0.0, 0.90, 0.0), s + (left ? 1.5 * kneel : 0.0) + bend);
@@ -150,7 +166,8 @@ void vertex() {
 		}
 		if (wk > 0.0 && part != 1 && part != 2 && part != 6 && part != 7 && part != 3)
 			rx(p, n, vec3(0.0, 0.95, 0.0), -((kind < 0.5 ? 0.42 : (kind < 1.5 ? 0.14 : 0.32)) + 0.08 * w2) * wk);
-		p.y += abs(cos(ph)) * amp * 0.07 - amp * 0.05 - 0.42 * kneel;
+		p.y += abs(cos(ph)) * amp * 0.07 - amp * 0.05 - 0.42 * kneel + 0.88 * air;
+		if (part != 1 && part != 2 && part != 6 && part != 7) rx(p, n, vec3(0.0, 0.9 + 0.88 * air, 0.0), -0.30 * air - (st == 13 ? 0.16 * kneel : 0.0));
 		if (run && part != 1 && part != 2 && part != 6 && part != 7) rx(p, n, vec3(0.0, 0.9, 0.0), -0.16);
 		if (lying) {
 			float f = clamp(age / (0.45 + seed * 0.4), 0.0, 1.0); f *= f;
@@ -168,7 +185,9 @@ void vertex() {
 			float off = leg == 21 ? 0.0 : (leg == 22 ? 0.7 : (leg == 23 ? 3.3 : 2.6));
 			if (!gal) off = (leg == 21 || leg == 24) ? 0.0 : 3.14;
 			if (lower) rx(p, n, front ? vec3(0.0, 0.57, -0.59) : vec3(0.0, 0.59, 0.91), max(0.0, cos(ph + off)) * amp * (front ? -1.7 : 1.1));
-			rx(p, n, front ? vec3(0.0, 1.10, -0.58) : vec3(0.0, 1.15, 0.72), sin(ph + off) * amp);
+			float leap = st == 11 ? sin(3.14159 * clamp(age / 0.7, 0.0, 1.0)) : 0.0;
+			if (lower) rx(p, n, front ? vec3(0.0, 0.57, -0.59) : vec3(0.0, 0.59, 0.91), leap * (front ? -1.7 : 1.0));
+			rx(p, n, front ? vec3(0.0, 1.10, -0.58) : vec3(0.0, 1.15, 0.72), sin(ph + off) * amp * (1.0 - leap) + leap * (front ? 0.9 : -0.75));
 		}
 		if (part == 25) rx(p, n, vec3(0.0, 1.42, -0.60), sin(ph + 0.5) * amp * 0.16 + sin(TIME * 0.7 + seed * 40.0) * 0.04);
 		if (part == 32) rx(p, n, vec3(0.0, 1.38, 0.95), -amp * 1.3 + 0.08 * sin(TIME * 2.0 + seed * 20.0));
@@ -186,6 +205,12 @@ void vertex() {
 		float bob = sin(ph) * amp;
 		if (gal && (part < 26 || part == 32)) rx(p, n, vec3(0.0, 1.1, 0.0), bob * 0.09);
 		p.y += abs(bob) * 0.16;
+		if (st == 11) {
+			float hk = clamp(age / 0.7, 0.0, 1.0);
+			float tilt = 0.32 * cos(3.14159 * hk) * smoothstep(0.0, 0.2, hk) * (1.0 - smoothstep(0.8, 1.0, hk));
+			rx(p, n, vec3(0.0, 1.1, 0.0), tilt);
+			p.y += 1.25 * sin(3.14159 * hk);
+		}
 		if (st == 4) {
 			float f = clamp(age / 0.8, 0.0, 1.0); f *= f;
 			rz(p, n, vec3(0.0), (seed > 0.5 ? 1.45 : -1.45) * f);

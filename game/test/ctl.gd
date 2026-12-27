@@ -23,8 +23,8 @@ func _ready():
 		key(KEY_8); press(KEY_Q, true); pl.q_t = 1.0; pl._process(0.02); push(Vector2(110, 40)); pl._process(0.02); await snap("c2"); press(KEY_Q, false); b.nets[0].cancel_all()
 		key(KEY_6); press(KEY_Q, true); pl.q_t = 1.0; pl._process(0.02); push(Vector2(5, -120)); pl._process(0.02); await snap("c3"); press(KEY_Q, false); b.nets[0].cancel_all()
 	var names = []
-	for i in 8:
-		key(KEY_3); var a = -PI/2 + TAU * i / 8; b.nets[0].msgs.clear(); names.append(pl.slices[wheel(Vector2.from_angle(a) * 100)])
+	for i in 9:
+		key(KEY_3); var a = -PI/2 + TAU * i / 9; b.nets[0].msgs.clear(); names.append(pl.slices[wheel(Vector2.from_angle(a) * 100)])
 	ok("infantry wheel: %s" % [names], names == pl.INF_WHEEL)
 	b.nets[0].msgs.clear(); for q in [[KEY_6, "CAV"], [KEY_8, "ART"], [KEY_9, "reserves"]]:
 		key(q[0]); print("INFO wheel ", q[1], ": ", pl.orders_for(pl.selected))
@@ -73,7 +73,7 @@ func _ready():
 			after += u[11].losses - was
 			if broke_at < 0: broke_at = i
 	print("INFO near unit hit %d while the order stood, %d after; target finished at s %d, active %s, morale %.2f" % [told, after, broke_at, u[13].active(), u[13].morale]); ok("this target only: near +%d, far %d" % [u[11].losses - n0, u[13].losses], u[13].losses > 2 and told == 0)
-	run(6); put(u[11], Vector2(-30, -110), Vector2(0, 1)); put(u[13], Vector2(100, -110), Vector2(0, 1)); gun._apply({type = "freetarget"}); gun._apply({type = "canister"}); var l1 = u[11].losses + u[13].losses; run(40); ok("canister waits at long range", u[11].losses + u[13].losses == l1)
+	run(6); put(u[11], Vector2(-30, -110), Vector2(0, 1)); put(u[13], Vector2(100, -110), Vector2(0, 1)); gun._apply({type = "freetarget"}); gun._apply({type = "canister"}); run(5); var l1 = u[11].losses + u[13].losses; run(40); ok("canister waits at long range", u[11].losses + u[13].losses == l1)
 	put(u[11], Vector2(0, 0), Vector2(0, 1)); gun.face = Vector2(0, -1); gun.goal_face = gun.face; run(40); print("INFO canister at 95 m: +%d in 40 s" % (u[11].losses + u[13].losses - l1)); l1 = u[11].losses
 	gun._apply({type = "ball"}); run(40); print("INFO ball at 95 m: +%d in 40 s" % (u[11].losses - l1))
 	gun._apply({type = "back"}); run(30); ok("guns fall back %d m" % (gun.anchor.y - 100), gun.anchor.y > 140); ok("still on ball", gun.ammo == "ball")

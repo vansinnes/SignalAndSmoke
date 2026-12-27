@@ -48,10 +48,17 @@ func begin() -> void:
 	close()
 	player.selected.clear()
 	battle.begun = true
+	battle.clear_guns()
 	player.yaw = 0.0
 	player.pitch = -0.22
 	player.start()
 	battle.hud.log_line("The battle begins. From now on your orders travel by flag", GOLD)
+
+## Throw this field away and go on to the next kind of country.
+func another_field() -> void:
+	Terrain.want = Terrain.KINDS[(Terrain.KINDS.find(Terrain.kind) + 1) % Terrain.KINDS.size()]
+	Battle.straight_in = true
+	battle.get_tree().reload_current_scene()
 
 func say(t: String) -> void:
 	note = t
@@ -223,7 +230,10 @@ func input(e: InputEvent) -> void:
 	elif e is InputEventKey and e.pressed and not e.echo:
 		var k: Key = e.physical_keycode if e.physical_keycode != 0 else e.keycode
 		if k == KEY_ENTER or k == KEY_KP_ENTER: begin()
-		elif k == KEY_ESCAPE: close()
+		elif k == KEY_ESCAPE:
+			if player.selected.is_empty(): close()
+			else: player.selected.clear()
+		elif k == KEY_N: another_field()
 		elif k == KEY_BACKSPACE: reset()
 		elif k == KEY_Z: reform(Unit.Form.LINE)
 		elif k == KEY_X: reform(Unit.Form.COLUMN)

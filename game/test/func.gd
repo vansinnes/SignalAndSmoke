@@ -11,6 +11,7 @@ func run(t):
 		b.generals[0].step(1.0/60); b.generals[1].step(1.0/60)
 func fresh():
 	if b: b.free()
+	Terrain.want = "classic"   # the tests need the same field every time
 	b = load("res://main.tscn").instantiate(); add_child(b)
 	b.set_physics_process(false); b.set_process(false); b.player.set_process(false)
 	for q in b.units: if q.kind == 2: q.hold_fire = true   # their smoke can hide flags, that is tested on its own

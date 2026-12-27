@@ -3,9 +3,9 @@ class_name Player extends Node3D
 
 # The order wheel: hold Q, push the mouse towards an order, let go. Clockwise from the top.
 # Each kind of unit only shows what it can do. With mixed units you get what they have in common.
-const NAMES := {attack = "Attack", charge = "Charge", flank = "Flank", counter = "Counter-flank", skirmish = "Skirmish", stand = "Hold position",
+const NAMES := {attack = "Attack", charge = "Charge", vcharge = "Volley and charge", flank = "Flank", counter = "Counter-flank", skirmish = "Skirmish", stand = "Hold position",
 	back = "Fall back", reserve = "Call reserves", goto = "Move here", freetarget = "Free targets", target = "This target", ball = "Ball shot", canister = "Canister shot"}
-const INF_WHEEL := ["attack", "charge", "flank", "counter", "back", "stand", "reserve", "goto"]
+const INF_WHEEL := ["attack", "charge", "vcharge", "flank", "counter", "back", "stand", "reserve", "goto"]
 const CAV_WHEEL := ["charge", "flank", "skirmish", "counter", "back", "stand", "goto"]
 const ART_WHEEL := ["freetarget", "target", "canister", "back", "goto", "ball"]
 # F opens the drill book, for those who want to do the officers' work themselves.
@@ -33,6 +33,11 @@ var q_down := false
 var q_t := 0.0
 var wheel := false         # order wheel open
 var wheel_v := Vector2.ZERO
+var placing := false      # Move here was chosen: the next left click says where
+var place_rider := false
+var place_turn := 0.0      # turned with the mouse wheel
+var lift := 0.0           # the view rises a little while you point
+var sent := {}             # unit -> where you last sent it, shown until it gets there
 var slices: Array = INF_WHEEL   # the orders on the open wheel
 
 func setup(b: Battle) -> void:
@@ -78,6 +83,11 @@ func _unhandled_input(e: InputEvent) -> void:
 		var k := 0.0025 * fov / 68.0
 		yaw -= e.relative.x * k
 		pitch = clampf(pitch - e.relative.y * k, -1.2, 0.5)
+	elif e is InputEventMouseButton and e.pressed and placing and battle.running and e.button_index != MOUSE_BUTTON_RIGHT:
+		match e.button_index:
+			MOUSE_BUTTON_LEFT: _place()
+			MOUSE_BUTTON_WHEEL_UP: place_turn = wrapf(place_turn - PI / 12.0, -PI, PI)
+			MOUSE_BUTTON_WHEEL_DOWN: place_turn = wrapf(place_turn + PI / 12.0, -PI, PI)
 	elif e is InputEventMouseButton and e.pressed:
 		if not battle.running:
 			if e.button_index == MOUSE_BUTTON_LEFT:
@@ -97,8 +107,15 @@ func _unhandled_input(e: InputEvent) -> void:
 func _key(e: InputEventKey) -> void:
 	var k := e.physical_keycode if e.physical_keycode != 0 else e.keycode
 	if k == KEY_ESCAPE:
-		if drill and battle.running:
+		# one step back at a time: what you are doing, then the chosen units, then the menu
+		if battle.running and placing:
+			_stop_placing()
+		elif battle.running and wheel:
+			_shut_wheel()
+		elif battle.running and drill:
 			drill = false
+		elif battle.running and not selected.is_empty():
+			selected.clear()
 		elif battle.running:
 			battle.running = false
 			battle.frozen = false
@@ -119,6 +136,7 @@ func _key(e: InputEventKey) -> void:
 		battle.set_speed()
 		return
 	if k == KEY_Q:
+		_stop_placing()
 		q_down = true
 		q_t = 0.0
 	elif k == KEY_F:
@@ -166,8 +184,40 @@ func _let_go(rider: bool) -> void:
 	var k := slice()
 	var was := wheel
 	_shut_wheel()
-	if was and k >= 0: order(slices[k], rider)
+	if was and k >= 0:
+		if slices[k] == "goto": _start_placing(rider)
+		else: order(slices[k], rider)
 	elif not was: _pick_looked()   # a quick tap chooses the unit you look at
+
+func _start_placing(rider: bool) -> void:
+	placing = true
+	place_rider = rider
+	place_turn = 0.0
+	battle.choosing = true   # time crawls while you point
+	battle.set_speed()
+
+func _stop_placing() -> void:
+	if placing:
+		placing = false
+		battle.choosing = false
+		battle.set_speed()
+
+func _place() -> void:
+	order("goto", place_rider)
+	_stop_placing()
+
+func place_face() -> Vector2:
+	return cam_dir().rotated(place_turn if placing else 0.0)
+
+## Where the chosen units will really end up if you click now, fences counted in.
+func place_plan() -> Dictionary:
+	var out := {}
+	var lay := layout(look_at_ground, place_face())
+	for u: Unit in lay:
+		if u.gone: continue
+		var spot := u.cover_for(lay[u].at, lay[u].face)
+		out[u] = {at = spot.at, face = spot.face, cover = true} if not spot.is_empty() else {at = lay[u].at, face = lay[u].face, cover = false}
+	return out
 
 static func can_do(u: Unit, type: String) -> bool:
 	if not NAMES.has(type):
@@ -242,7 +292,7 @@ func order(type: String, rider := false) -> void:
 		battle.hud.log_line("Those units can't do that", Color(1, 0.8, 0.5))
 		return
 	match type:
-		"attack", "flank", "skirmish", "charge":
+		"attack", "flank", "skirmish", "charge", "vcharge":
 			var t := looked_enemy()
 			for u: Unit in to: data[u] = {foe = _share_out(u, t, to.size()), at = u.anchor}
 		"target":
@@ -252,12 +302,16 @@ func order(type: String, rider := false) -> void:
 				return
 			for u: Unit in to: data[u] = {foe = t, at = Vector2.INF}
 		"goto":
-			data = layout(look_at_ground, cam_dir())
+			data = layout(look_at_ground, place_face())
+			var plan := place_plan()
+			for u: Unit in plan: sent[u] = {at = plan[u].at, face = plan[u].face, cover = plan[u].cover, t = battle.time, order = u.last_order_t}
 		"face":
 			for u in selected: data[u] = {face = cam_dir()}
 		"reserve":
 			_call_reserves(rider)
 			return
+	if not type in Unit.SIDE_ORDERS and type != "goto":
+		for u: Unit in to: sent.erase(u)
 	net.send(to, type, data, rider)
 
 ## The enemy unit under the crosshair, or null to let the officers choose.
@@ -336,9 +390,11 @@ func _process(scaled: float) -> void:
 	fov = lerpf(fov, 16.0 if zoom else 68.0 + g.speed * 0.6, 1.0 - exp(-dt * 12.0))
 	cam.fov = fov
 	shake = maxf(0.0, shake - dt)
-	var focus := Terrain.v3(g.pos if g.up() else fly, 3.0)
-	var b := Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, pitch)
-	var back := b * Vector3(0.0 if zoom else 1.1, 0.0, 0.0 if zoom else dist)
+	if placing and (selected.is_empty() or not battle.running or not g.up()): _stop_placing()
+	lift = lerpf(lift, 1.0 if placing and not zoom else 0.0, 1.0 - exp(-dt * 7.0))
+	var focus := Terrain.v3(g.pos if g.up() else fly, 3.0 + 11.0 * lift)
+	var b := Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, clampf(pitch - 0.13 * lift, -1.3, 0.5))
+	var back := b * Vector3(0.0 if zoom else 1.1, 0.0, 0.0 if zoom else dist + 5.0 * lift)
 	var cp := focus + back
 	cp.y = maxf(cp.y, Terrain.at(cp.x, cp.z) + 0.8)
 	cam.position = cp + Vector3(randf() - 0.5, randf() - 0.5, 0) * shake
@@ -387,19 +443,28 @@ func _draw_ghost() -> void:
 	if not selected.is_empty():
 		var f := cam_dir()
 		var k := slice()
-		var want: String = slices[k] if k >= 0 else ""
+		var want: String = "goto" if placing else (slices[k] if k >= 0 else "")
 		var foe := looked_enemy()
 		var red := Color(1, 0.35, 0.25, 0.8)
 		if want == "goto":
-			var lay := layout(look_at_ground, f)
-			for u: Unit in lay:
-				if not u.gone: _rect(lay[u].at, f, u.half_w, maxf(u.half_d, 1.0), gold)
-		if foe and want in ["", "attack", "charge", "flank", "skirmish", "target"]:
+			var lay := place_plan()
+			for u: Unit in lay: _rect(lay[u].at - lay[u].face * u.half_d, lay[u].face, u.half_w, maxf(u.half_d, 1.0), Color(0.5, 1, 0.5, 0.9) if lay[u].cover else gold, _far(lay[u].at))
+			_mark(look_at_ground, gold)
+			for u in selected: _strip(u.anchor, lay[u].at if lay.has(u) else u.anchor, Color(1, 0.85, 0.35, 0.35), _far(look_at_ground) * 0.6)
+		if foe and want in ["", "attack", "charge", "vcharge", "flank", "skirmish", "target"]:
 			_rect(foe.anchor - foe.face * foe.half_d, foe.face, foe.half_w + 1.0, foe.half_d + 1.5, red)
 		for u in selected:
 			if u.gone: continue
+			if sent.has(u) and want != "goto":
+				var s: Dictionary = sent[u]
+				var there: bool = u.state == Unit.St.HOLD and u.anchor.distance_to(s.at) < 3.0
+				if there or battle.time - s.t > 120.0 or u.state in [Unit.St.ROUT, Unit.St.MELEE]: sent.erase(u)
+				else:
+					var pale := Color(0.5, 1, 0.5, 0.6) if s.cover else Color(1, 0.85, 0.35, 0.6)
+					_rect(s.at - s.face * u.half_d, s.face, u.half_w, maxf(u.half_d, 1.0), pale, _far(s.at))
+					_mark(s.at, pale, 0.6)
 			_rect(u.anchor - u.face * (u.half_d if u.form != Unit.Form.SQUARE else 0.0), u.face, u.half_w + 0.8, u.half_d + 1.2, Color(0.5, 0.9, 1, 0.6))
-			if foe and want in ["attack", "charge", "skirmish", "target"] and can_do(u, want):
+			if foe and want in ["attack", "charge", "vcharge", "skirmish", "target"] and can_do(u, want):
 				_strip(u.anchor, _share_out(u, foe, selected.size()).anchor, red, 0.25)
 			elif foe and want == "flank" and can_do(u, want):
 				var sd := 1.0 if (u.anchor - foe.anchor).dot(foe.right()) >= 0.0 else -1.0
@@ -448,18 +513,39 @@ func _quad(a: Vector3, b: Vector3, c: Vector3, d: Vector3, col: Color) -> void:
 		im.surface_set_color(col)
 		im.surface_add_vertex(v)
 
-func _rect(c: Vector2, f: Vector2, hw: float, hd: float, col: Color) -> void:
+## Lines on the ground get wider with distance, so they can still be seen.
+func _far(p: Vector2) -> float:
+	return clampf(Vector2(cam.position.x, cam.position.z).distance_to(p) * 0.005, 0.12, 1.0)
+
+## A circle with a cross in it, and a thin pole so that you find it behind a rise.
+func _mark(p: Vector2, col: Color, size := 1.0) -> void:
+	var w := _far(p)
+	var r := (2.0 + w * 5.0) * size
+	var last := p + Vector2(r, 0)
+	for i in range(1, 25):
+		var q := p + Vector2.from_angle(TAU * i / 24.0) * r
+		_strip(last, q, col, w)
+		last = q
+	for a: float in [0.25, 0.75]:
+		var d := Vector2.from_angle(PI * a) * r * 0.62
+		_strip(p - d, p + d, col, w)
+	var side := cam.basis.x * w * 0.35
+	var foot := Terrain.v3(p, 0.1)
+	var top := Vector3(0, 5.0 + w * 9.0, 0)
+	_quad(foot - side, foot + side, foot + top - side, foot + top + side, Color(col, 0.55))
+
+func _rect(c: Vector2, f: Vector2, hw: float, hd: float, col: Color, thick := 0.12) -> void:
 	var r := Vector2(-f.y, f.x)
 	var a := c - r * hw + f * hd
 	var b := c + r * hw + f * hd
 	var d := c + r * hw - f * hd
 	var e := c - r * hw - f * hd
-	_strip(a, b, col)
-	_strip(b, d, col)
-	_strip(d, e, col)
-	_strip(e, a, col)
-	_strip(a.lerp(b, 0.5) - r * 1.5, a.lerp(b, 0.5) + f * 2.5, col)
-	_strip(a.lerp(b, 0.5) + r * 1.5, a.lerp(b, 0.5) + f * 2.5, col)
+	_strip(a, b, col, thick)
+	_strip(b, d, col, thick)
+	_strip(d, e, col, thick)
+	_strip(e, a, col, thick)
+	_strip(a.lerp(b, 0.5) - r * 1.5, a.lerp(b, 0.5) + f * 2.5, col, thick)
+	_strip(a.lerp(b, 0.5) + r * 1.5, a.lerp(b, 0.5) + f * 2.5, col, thick)
 
 func _beam(a: Vector3, b: Vector3, col: Color) -> void:
 	var n := maxi(2, int(a.distance_to(b) / 5.0))

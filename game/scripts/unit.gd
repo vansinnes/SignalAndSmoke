@@ -15,6 +15,9 @@ const A_MELEE := 6.0
 const A_KNEEL := 8.0   # front rank, reloading on one knee
 const A_RISE := 9.0
 const A_PISTOL := 10.0
+const A_HOP := 11.0      # over a fence
+const A_HOP_RUN := 2.0   # the same without a weapon, for men who run away
+const A_CROUCH := 13.0   # behind a fence, waiting
 
 var battle: Node
 var side := 0
@@ -85,6 +88,11 @@ var at_general := false    # shooting at the enemy general himself
 var sk_phase := 0          # skirmish: 0 waiting out of reach, 1 dashing in, 2 firing, 3 riding out
 var sk_t := 0.0
 var feint := false
+var cover := 0.0           # how much of a fence the line has right in front of it, 0 to 1
+var cover_cd := 0.0
+var to_cover := false      # on his way to a fence
+var salvo := 0             # volley and charge: 0 closing in, 1 waiting to fire, 2 firing
+var salvo_t := 0.0
 var drive := Vector2.ZERO  # current speed of the whole unit
 
 # --- colours
@@ -116,6 +124,7 @@ var opp := PackedInt32Array()
 var flee := PackedByteArray()
 var ident := PackedInt32Array()
 var kills := PackedInt32Array()
+var hop := PackedFloat32Array()   # seconds left of a jump over a fence
 var coat := PackedByteArray()   # 1 = came up from the reserve, still in his greatcoat
 
 # --- places in the formation
@@ -140,6 +149,11 @@ const SIDE_ORDERS := ["volley", "hold", "free", "keep", "think", "target", "rese
 var guns: Array[Dictionary] = []
 var gun_mm: MultiMesh
 var setup_t := 0.0
+var on_foot := false      # the gunners have left their guns and fight with muskets
+var gun_anchor := Vector2.ZERO
+var gun_face := Vector2.ZERO
+var gun_clear := 0.0
+var going_back := false
 
 func setup(b: Node, s: int, k: Kind, nm: String, at: Vector2, f: Vector2, count: int, quality: float) -> void:
 	battle = b
@@ -201,6 +215,7 @@ func setup(b: Node, s: int, k: Kind, nm: String, at: Vector2, f: Vector2, count:
 
 func add_man(p: Vector2, f: Vector2, sk: float, nv: float, id: int, rl: float, kl := 0, ct := 0) -> void:
 	coat.append(ct)
+	hop.append(0.0)
 	pos.append(p)
 	vel.append(Vector2.ZERO)
 	mface.append(f)
@@ -230,6 +245,20 @@ func gun_slot(i: int) -> Vector2:
 func active() -> bool:
 	return not gone and state != St.ROUT and n > 0
 
+## A battery whose crew is serving the guns, not fighting on foot.
+func at_guns() -> bool:
+	return kind == Kind.ART and not on_foot
+
+func what() -> String:
+	match look:
+		"grenadier": return "Heavy infantry"
+		"line": return "Line infantry"
+		"light": return "Light infantry"
+		"hussar": return "Light cavalry"
+		"dragoon": return "Heavy cavalry"
+		"gunner": return "Field guns"
+	return ""
+
 func mood() -> String:
 	if state == St.ROUT: return "ROUTING"
 	if morale < Config.WAVERING: return "Wavering"
@@ -247,7 +276,7 @@ func set_form(f: Form) -> void:
 	var fwd := Vector2(0, -1)
 	if n == 0:
 		return
-	if kind == Kind.ART:
+	if at_guns():
 		ranks = 1
 		for i in n:
 			var g := i % Config.GUNS_PER_BATTERY
@@ -303,7 +332,7 @@ func _assign() -> void:
 		sl.sort()
 		for i in n:
 			_put(int(men[i] % 1000), int(sl[i] % 1000))
-	elif kind == Kind.ART:
+	elif at_guns():
 		for i in n:
 			_put(i, i)
 	else:
@@ -390,14 +419,14 @@ func _remove(i: int) -> void:
 		pos[i] = pos[l]; vel[i] = vel[l]; mface[i] = mface[l]; reload[i] = reload[l]
 		fire_at[i] = fire_at[l]; skill[i] = skill[l]; nerve[i] = nerve[l]; anim[i] = anim[l]
 		age[i] = age[l]; height[i] = height[l]; slot[i] = slot[l]; opp[i] = opp[l]
-		flee[i] = flee[l]; ident[i] = ident[l]; kills[i] = kills[l]; coat[i] = coat[l]
+		flee[i] = flee[l]; ident[i] = ident[l]; kills[i] = kills[l]; coat[i] = coat[l]; hop[i] = hop[l]
 		if slot[i] < man_at.size() and man_at[slot[i]] == l:
 			man_at[slot[i]] = i
 		if bearer == l:
 			bearer = i
 	pos.resize(l); vel.resize(l); mface.resize(l); reload.resize(l); fire_at.resize(l)
 	skill.resize(l); nerve.resize(l); anim.resize(l); age.resize(l); height.resize(l)
-	slot.resize(l); opp.resize(l); flee.resize(l); ident.resize(l); kills.resize(l); coat.resize(l)
+	slot.resize(l); opp.resize(l); flee.resize(l); ident.resize(l); kills.resize(l); coat.resize(l); hop.resize(l)
 	n = l
 
 ## Reserves: men leave this unit and run to fill the gaps in another.
@@ -463,7 +492,7 @@ func deploy_at(at: Vector2, f: Vector2) -> void:
 ## The four corners of the ground a unit covers if it stood at a spot.
 func corners(at: Vector2, f: Vector2) -> Array[Vector2]:
 	var r := Vector2(-f.y, f.x)
-	var front := half_d if form == Form.SQUARE or kind == Kind.ART else 1.0
+	var front := half_d if form == Form.SQUARE or at_guns() else 1.0
 	var back := half_d if form == Form.SQUARE else half_d * 2.0
 	return [at - r * half_w + f * front, at + r * half_w + f * front, at + r * half_w - f * back, at - r * half_w - f * back]
 
@@ -474,7 +503,7 @@ func set_detail(cam: Vector2, height := 0.0) -> void:
 	if l == lod:
 		return
 	lod = l
-	mm.mesh = Models.lods(Models.key(look, side))[l]
+	mm.mesh = Models.lods(Models.key("line" if on_foot else look, side))[l]
 	if mm2: mm2.mesh = Models.lods(Models.key("reserve", side))[l]
 	if gun_mm: gun_mm.mesh = Models.lods("cannon")[maxi(0, l - 1)]
 
@@ -496,11 +525,15 @@ func _apply(o: Dictionary) -> void:
 		orders.append({o = o, t = disobey})
 		return
 	var fighting := state == St.MELEE
-	if o.type in ["attack", "flank", "stand"]: plan = {attack = "attack", flank = "flank", stand = "hold"}[o.type]
+	if o.type in ["attack", "flank", "stand", "vcharge"]: plan = {attack = "attack", flank = "flank", stand = "hold", vcharge = "vcharge"}[o.type]
 	elif not o.type in SIDE_ORDERS:
 		plan = "hold" if o.type in ["goto", "halt", "back", "charge"] else ""
 	if not o.type in SIDE_ORDERS:
 		own_turn = false
+		to_cover = false
+		going_back = false
+		cover_cd = 0.0
+		salvo = 0
 		if kind == Kind.CAV or o.type in ["line", "column", "square"]:
 			guard = false
 	match o.type:
@@ -513,6 +546,12 @@ func _apply(o: Dictionary) -> void:
 			state = St.MOVE
 			if form == Form.SQUARE:
 				set_form(Form.LINE)
+			# a fence close to where he is told to stand is worth a few steps
+			var spot := cover_for(goal, goal_face)
+			if not spot.is_empty():
+				goal = spot.at
+				goal_face = spot.face
+				to_cover = true
 		"halt":
 			if not fighting:
 				state = St.HOLD
@@ -541,7 +580,7 @@ func _apply(o: Dictionary) -> void:
 			state = St.MOVE
 			if form == Form.SQUARE:
 				set_form(Form.LINE)
-		"flank", "attack":
+		"flank", "attack", "vcharge":
 			var f: Unit = o.get("foe")
 			if f == null or not f.active():
 				f = battle.nearest_enemy(self, 400.0, o.get("at", anchor))
@@ -666,13 +705,13 @@ func _pick_side(f: Unit) -> void:
 		side_now = -float(l) if l != 0 else side_now
 	flank_side = 1.0 if side_now >= 0.0 else -1.0
 
-func volley(wait: float) -> void:
+func volley(wait: float, between := 1.9) -> void:
 	# ragged when the men are frightened
 	var rag := 0.12 + (1.0 - clampf(morale / 80.0, 0.0, 1.0)) * 1.8
 	for i in n:
 		var rk := slot[i] % ranks
 		if reload[i] <= 0.0 and rk < Config.RANKS_FIRING:
-			fire_at[i] = wait + 0.7 + rk * 1.9 + randf() * rag * (1.3 - nerve[i])
+			fire_at[i] = wait + 0.7 + rk * between + randf() * rag * (1.3 - nerve[i])
 	fire_phase = 2
 	fire_t = -2.0
 
@@ -790,7 +829,7 @@ func _think(dt: float) -> void:
 			redress()
 			battle.say(side, "The %s has rallied!" % uname, self)
 		return
-	if morale < Config.ROUTING or n < (12 if kind == Kind.INF else 7) and kind != Kind.ART:
+	if morale < Config.ROUTING or n < (12 if kind == Kind.INF else 7) and not at_guns():
 		rout()
 		return
 
@@ -815,15 +854,18 @@ func _think(dt: float) -> void:
 		_initiative()
 		_look_around(0.5)
 		at_general = target == null and kind == Kind.INF and battle.general_in_reach(self)
-		if kind == Kind.ART: _serve_guns()
+		if kind == Kind.ART:
+			_crew(0.5)
+			if at_guns(): _serve_guns()
+		_seek_cover(0.5)
 		if not battle.led(side): _own_mind(0.5)
 		_run_plan(0.5)
-	if target and not target.active() and kind != Kind.ART:
+	if target and not target.active() and not at_guns():
 		target = null
 
 	# --- closing ranks
 	dress_t += dt
-	if lost_since_dress > 0 and dress_t > 6.0 and state != St.MELEE and (lost_since_dress > 7 or under_fire > 6.0) and kind != Kind.ART:
+	if lost_since_dress > 0 and dress_t > 6.0 and state != St.MELEE and (lost_since_dress > 7 or under_fire > 6.0) and not at_guns():
 		redress()
 
 	match state:
@@ -835,8 +877,142 @@ func _think(dt: float) -> void:
 		St.SKIRMISH: _skirmish(dt)
 	if state in [St.HOLD, St.MOVE, St.GUARD, St.FLANK, St.SKIRMISH]:
 		var hit: Unit = battle.touching_enemy(self, 1.5)
-		if hit and kind != Kind.ART:
+		if hit and not at_guns():
 			enter_melee(hit)
+
+## The gunners stand by their guns until someone is on top of them. Then they take up muskets
+## and fight like infantry, and go back to the guns when it is over.
+func _crew(dt: float) -> void:
+	var near := 1e9
+	var who: Unit
+	for e: Unit in battle.units:
+		if e.side != side and e.active() and not e.at_guns():
+			var d := gap(e) if not on_foot else minf(gap(e), maxf(0.0, e.anchor.distance_to(gun_anchor) - e.half_w * 0.5 - 10.0))
+			if d < near:
+				near = d
+				who = e
+	if not on_foot:
+		if near < Config.GUNS_LOST_AT and state in [St.HOLD, St.MOVE]: _leave_guns(who)
+		return
+	if going_back:
+		if near < Config.GUNS_LOST_AT:
+			going_back = false
+			state = St.HOLD
+			goal = anchor
+			goal_face = (who.anchor - anchor).normalized()
+		elif state == St.HOLD:
+			_man_guns()
+		return
+	gun_clear = gun_clear + dt if near > Config.GUNS_BACK_AT and state == St.HOLD else 0.0
+	if gun_clear > 4.0:
+		going_back = true
+		goal = gun_anchor
+		goal_face = gun_face
+		state = St.MOVE
+		battle.say(side, "The gunners go back to their guns", self)
+
+func _leave_guns(e: Unit) -> void:
+	on_foot = true
+	going_back = false
+	gun_clear = 0.0
+	gun_anchor = anchor
+	gun_face = face
+	target = null
+	lod = -1                       # muskets instead of rammers from the next picture on
+	mat.set_shader_parameter("role", 0)
+	for i in n: reload[i] = randf_range(0.0, 1.2)
+	if e:
+		# a short line right behind the guns, facing whoever comes
+		face = (e.anchor - anchor).normalized()
+		goal_face = face
+		anchor = gun_anchor - face * 6.0
+		goal = anchor
+		state = St.HOLD
+	set_form(Form.LINE)
+	first_volley = true
+	battle.say(side, "%s: the gunners leave the guns and take up muskets!" % uname, self)
+
+func _man_guns() -> void:
+	on_foot = false
+	going_back = false
+	anchor = gun_anchor
+	face = gun_face
+	goal = anchor
+	goal_face = face
+	target = null
+	lod = -1
+	mat.set_shader_parameter("role", 2)
+	set_form(Form.BATTERY)
+	setup_t = 4.0
+
+## The place behind a fence this unit would use if it were sent here, or nothing.
+func cover_for(at: Vector2, f: Vector2) -> Dictionary:
+	if kind != Kind.INF or form == Form.COLUMN:
+		return {}
+	var spot := Terrain.cover_spot(at, f, half_w, Config.COVER_REACH)
+	return spot if not spot.is_empty() and battle.room_at(self, spot.at, spot.face) else {}
+
+## An officer with an enemy in sight and a fence close by puts his men behind it.
+func _seek_cover(dt: float) -> void:
+	cover = Terrain.cover(anchor, face, half_w) if kind == Kind.INF and form == Form.LINE and state == St.HOLD else 0.0
+	cover_cd -= dt
+	if cover_cd > 0.0 or cover > 0.4 or kind != Kind.INF or form != Form.LINE or state != St.HOLD or officer_down > 0.0 or not may_turn or plan in ["flank", "vcharge"]:
+		return
+	cover_cd = 1.5
+	var e: Unit = target if target else battle.nearest_enemy(self, 190.0, anchor)
+	if e == null or gap(e) < 28.0 or (e.kind == Kind.CAV and e.menacing()):
+		return
+	var to := (e.anchor - anchor).normalized()
+	var spot := cover_for(anchor, face)
+	if spot.is_empty() or spot.face.dot(to) < 0.6 or (e.anchor - spot.at).dot(spot.face) < 26.0 + e.half_d:
+		return
+	cover_cd = 25.0
+	goal = spot.at
+	goal_face = spot.face
+	own_turn = false
+	to_cover = true
+	state = St.MOVE
+	battle.say(side, "%s takes the %s behind the %s" % [officer, uname, "wall" if spot.stone else "fence"], self)
+
+## Volley and charge: close in, fire both ranks at once, and go in with the bayonet through the smoke.
+func _volley_charge(dt: float) -> void:
+	salvo_t += dt
+	var f := plan_foe
+	match salvo:
+		0:
+			var dir := (f.anchor - anchor).normalized()
+			if gap(f) <= Config.VOLLEY_CHARGE + 1.0 and dir.dot(face) > 0.85:
+				state = St.HOLD
+				goal = anchor
+				goal_face = face
+				salvo = 1
+				salvo_t = 0.0
+			elif plan_t <= 0.0 or state != St.MOVE:
+				plan_t = 1.5
+				_march_to(f.anchor - dir * (Config.VOLLEY_CHARGE - 1.0 + f.half_d + half_d), dir)
+		1:
+			# wait until the men have dressed their ranks and both ranks are loaded, but not for ever
+			if gap(f) > Config.VOLLEY_CHARGE + 25.0:
+				salvo = 0
+			elif salvo_t > 0.9 and (target != null or salvo_t > 5.0) and ((_rank_ready(0) > 0.8 and _rank_ready(1) > 0.8) or salvo_t > 11.0):
+				battle.say(side, "%s: one volley, then the bayonet!" % uname, self)
+				volley(0.0, 1.1)
+				salvo = 2
+				salvo_t = 0.0
+		2:
+			var left := 0
+			for i in n:
+				if fire_at[i] > 0.0: left += 1
+			if (salvo_t > 1.0 and left < 6) or salvo_t > 4.5:
+				plan = "hold"
+				salvo = 0
+				# a whole company firing in his face: he loses heart, and his own next volley too
+				f.morale -= Config.VOLLEY_SHOCK
+				if f.state == St.HOLD:
+					f.fire_at.fill(0.0)
+					f.fire_phase = 2
+					f.fire_t = -2.5
+				begin_charge(f)
 
 ## The officer keeps an eye on the field. If something worse than the enemy in front
 ## of him turns up, he wheels his men to face it.
@@ -891,6 +1067,9 @@ func _look_around(dt: float) -> void:
 	var off_by := absf(face.angle_to(best))
 	if off_by < 0.2 or now - least < maxf(7.0, now * Config.TURN_GAIN):
 		notice = 0.0
+		return
+	if cover > 0.4 and off_by < 0.6:
+		notice = 0.0   # not worth leaving the fence for
 		return
 	notice += dt
 	var need: float = Config.OFFICER_NOTICE[personality]
@@ -1096,7 +1275,7 @@ func _run_plan(dt: float) -> void:
 		return
 	plan_t -= dt
 	if plan_foe == null or not plan_foe.active():
-		plan_foe = battle.nearest_enemy(self, 230.0, anchor)
+		plan_foe = battle.nearest_enemy(self, 230.0, anchor) if plan != "vcharge" else null
 		plan = "attack"
 		if plan_foe == null:
 			plan = "hold"
@@ -1108,6 +1287,11 @@ func _run_plan(dt: float) -> void:
 		goal = anchor
 		goal_face = face
 		battle.say(side, "%s halts the attack. His men have had enough" % officer, self)
+		return
+	if plan == "vcharge":
+		_volley_charge(dt)
+		return
+	if to_cover and state == St.MOVE:
 		return
 	var g := gap(plan_foe)
 	# an enemy that is falling apart gets the bayonet
@@ -1127,7 +1311,7 @@ func _run_plan(dt: float) -> void:
 	if plan == "flank":
 		_plan_flank()
 		return
-	if g <= Config.ATTACK_RANGE + 10.0:
+	if g <= Config.ATTACK_RANGE + (25.0 if cover > 0.4 else 10.0):
 		if state == St.MOVE and not own_turn and g <= Config.ATTACK_RANGE + 2.0 and (plan_foe.anchor - anchor).normalized().dot(face) > 0.8:
 			state = St.HOLD
 			goal = anchor
@@ -1152,6 +1336,7 @@ func _march_to(at: Vector2, f: Vector2) -> void:
 	goal = at.clamp(Vector2(-350, -300), Vector2(350, 300))
 	goal_face = f
 	own_turn = false
+	to_cover = false
 	state = St.MOVE
 
 ## Find a place in the line that no neighbour has taken.
@@ -1263,6 +1448,8 @@ func _initiative() -> void:
 		_apply({type = "back"})
 
 func rout() -> void:
+	if at_guns(): _leave_guns(null)
+	going_back = false
 	state = St.ROUT
 	broke_count += 1
 	foe = null
@@ -1273,12 +1460,12 @@ func rout() -> void:
 func top_speed() -> float:
 	match kind:
 		Kind.CAV: return Config.CAV_TROT
-		Kind.ART: return Config.GUN_MOVE
-	return Config.WALK * (1.35 if form == Form.COLUMN else 1.0) * (0.45 if form == Form.SQUARE else 1.0)
+		Kind.ART: return Config.WALK * 1.3 if on_foot else Config.GUN_MOVE
+	return Config.WALK * (1.35 if form == Form.COLUMN else (1.5 if plan == "vcharge" else 1.0)) * (0.45 if form == Form.SQUARE else 1.0)
 
 func _turn(want: Vector2, dt: float, sp: float, slow := false) -> float:
 	var a := face.angle_to(want)
-	if absf(a) > 1.9 and kind != Kind.ART:
+	if absf(a) > 1.9 and not at_guns():
 		face = -face
 		_assign_after_flip()
 		a = face.angle_to(want)
@@ -1315,6 +1502,7 @@ func _march(dt: float) -> void:
 			if not own_turn:
 				facing_lock = maxf(facing_lock, battle.time + 5.0)
 			own_turn = false
+			to_cover = false
 
 func _charge(dt: float) -> void:
 	charge_t += dt
@@ -1349,11 +1537,13 @@ func _charge(dt: float) -> void:
 		var f := foe
 		enter_melee(f)
 		if kind == Kind.CAV and f.form != Form.SQUARE:
-			f.morale -= Config.CHARGE_SHOCK + (Config.CHARGE_FLANK if d.normalized().dot(f.face) > -0.3 else 0.0)
+			f.morale -= Config.CHARGE_SHOCK * (1.0 - 0.6 * f.cover) + (Config.CHARGE_FLANK if d.normalized().dot(f.face) > -0.3 else 0.0)
 		elif kind == Kind.INF:
 			f.morale -= 6.0
 
 func enter_melee(f: Unit) -> void:
+	if at_guns(): _leave_guns(null)
+	if f.at_guns() and f.state != St.ROUT: f._leave_guns(null)
 	foe = f
 	state = St.MELEE
 	opp.fill(-1)
@@ -1415,9 +1605,11 @@ func tick(dt: float) -> void:
 		var e: Unit = battle.nearest_enemy(self, 60.0, anchor)
 		if e: run_dir = (home + (anchor - e.anchor).normalized() * 0.8).normalized()
 	var still := state == St.HOLD and form_t > 1.5
-	var can_shoot := still and kind == Kind.INF and (target != null or at_general)
+	var foot := kind == Kind.INF or on_foot
+	var can_shoot := still and foot and (target != null or at_general)
 	var rate := dt * (1.0 if morale > Config.SHAKEN else 0.72)
-	var auto := can_shoot and not hold_fire
+	var auto := can_shoot and not hold_fire and plan != "vcharge"
+	var duck := cover > 0.4 and still and (target != null or watch != null)
 	# steady men fire by ranks; shaken men stop listening and fire when they can
 	var by_rank := auto and morale >= Config.SHAKEN
 	if auto and first_volley:
@@ -1428,6 +1620,7 @@ func tick(dt: float) -> void:
 		_fire_by_ranks(dt)
 	var tpos: Vector2 = target.anchor if target else (battle.generals[1 - side].pos if at_general else Vector2.ZERO)
 	var ground := Terrain.H
+	var fences := Terrain.FG
 	var reach := 2.6 if cavalry else 1.5
 	var csum := Vector2.ZERO
 	var dead_foes := 0
@@ -1518,7 +1711,7 @@ func tick(dt: float) -> void:
 						if foe == null or foe.gone: break
 			elif state == St.CHARGE:
 				na = A_MELEE if not cavalry else 7.0
-			elif kind == Kind.INF:
+			elif foot:
 				var rl := reload[i]
 				var rk := s % ranks
 				var firing := rk < Config.RANKS_FIRING
@@ -1537,7 +1730,7 @@ func tick(dt: float) -> void:
 						if rk == 1 and ft < 0.3:
 							# never fire into the back of a man who is still standing
 							var fm := man_at[s - 1]
-							if fm >= 0 and fm < n and anim[fm] != A_KNEEL: ft = 0.3
+							if fm >= 0 and fm < n and anim[fm] != A_KNEEL and anim[fm] != A_CROUCH: ft = 0.3
 						fire_at[i] = ft
 						if ft < 0.75:
 							na = A_AIM
@@ -1559,13 +1752,23 @@ func tick(dt: float) -> void:
 					na = A_KNEEL   # loaded already, but out of the second rank's way
 				elif a == A_KNEEL and na == A_IDLE: na = A_RISE
 				if a == A_RISE and ag < 0.45 and na == A_IDLE: na = A_RISE
+				if duck and l < 1.5 and fire_at[i] <= 0.0:
+					# behind a fence nobody stands up longer than he has to
+					if na == A_IDLE or na == A_RISE: na = A_CROUCH
+					elif na == A_RELOAD: na = A_KNEEL
+				elif (a == A_CROUCH or (a == A_RISE and ag < 0.4)) and (na == A_IDLE or na == A_AIM): na = A_RISE
 			elif kind == Kind.ART and still and reload[i] >= 0.0:
 				na = A_RELOAD if i % 3 == 0 and target else A_IDLE
-		if na != a: ag = 0.0
+		if na != a: ag = 0.6 if (a == A_CROUCH and na == A_KNEEL) or (a == A_KNEEL and na == A_CROUCH) else 0.0
 		anim[i] = na
 		age[i] = ag
 		var v := V[i].lerp(want, 0.45)
 		if v.length_squared() < 0.004: v = Vector2.ZERO
+		var hp := hop[i]
+		if hp > 0.0:
+			v = V[i]   # nobody turns in mid-air
+			hop[i] = hp - dt
+			if hp <= dt and not cavalry: v *= 0.7
 		p += v * dt
 		var fc := F[i].lerp(look_dir, 0.35).normalized()
 		if fc == Vector2.ZERO: fc = look_dir if look_dir != Vector2.ZERO else face
@@ -1584,6 +1787,27 @@ func tick(dt: float) -> void:
 		var h0 := ground[q] + (ground[q + 1] - ground[q]) * gx
 		var h1 := ground[q + 201] + (ground[q + 202] - ground[q + 201]) * gx
 		var y := h0 + (h1 - h0) * gz
+		# fences: jump the one in the way, and never stand inside one
+		var fn := fences[q] if not cavalry else fences[Terrain.cell(p + v * 0.3)]
+		if fn > 0 and hp <= 0.0:
+			var vv := v.length()
+			if vv > 0.5:
+				var tc := Terrain.time_to_cross(fn - 1, p, v)
+				var pace_v := clampf(vv, 5.0, 11.0) if cavalry else clampf(vv, 1.9, 4.0)
+				if tc >= 0.0 and tc * vv <= pace_v * Config.HOP * 0.5:
+					hop[i] = Config.HOP
+					V[i] = v * (pace_v / vv)
+					v = V[i]
+			else:
+				var fd := Terrain.FD[fn - 1]
+				var away := (p - Terrain.FA[fn - 1]).cross(fd)
+				var out := fd.orthogonal() * (signf(away) if away != 0.0 else 1.0)
+				if absf(away) < 0.42 and Terrain.time_to_cross(fn - 1, p + out * 0.01, -out) >= 0.0:
+					P[i] = p + out * (0.42 - absf(away))
+					V[i] = Vector2.ZERO
+		if hop[i] > 0.0:
+			ag = Config.HOP - hop[i]
+			na = A_HOP_RUN if routed and not cavalry else A_HOP
 		if split and coat[i] == 1:
 			var c := n2 * 16
 			n2 += 1
@@ -1632,7 +1856,7 @@ func _blow(i: int, o: int) -> float:
 		else: c = Config.SABRE_KILL
 	elif foe.kind == Kind.CAV:
 		c = 0.22 if form == Form.SQUARE else 0.08
-	if foe.kind == Kind.ART: c = 0.4
+	if foe.at_guns(): c = 0.4
 	if morale < Config.WAVERING: c *= 0.7
 	return c
 
@@ -1644,17 +1868,23 @@ func _guns(dt: float) -> void:
 	for i in guns.size():
 		var g := guns[i]
 		var want := gun_slot(i)
-		if state == St.ROUT: want = g.pos
-		g.pos += ((want - g.pos) as Vector2).limit_length(Config.GUN_MOVE * 1.6 * dt)
+		if state == St.ROUT or on_foot: want = g.pos
+		var step := ((want - g.pos) as Vector2).limit_length(Config.GUN_MOVE * 1.6 * dt)
+		if step != Vector2.ZERO:
+			# wheels and trail go straight through a fence
+			var hit := Terrain.panel_between(g.pos, g.pos + step.normalized() * 1.6)
+			if not hit.is_empty(): battle.break_fence(hit)
+		g.pos += step
 		g.kick = maxf(0.0, g.kick - dt * 0.7)
 		var gf := face
-		if target and state == St.HOLD:
+		if on_foot: gf = g.face
+		elif target and state == St.HOLD:
 			gf = ((aim_at() - g.pos) as Vector2).normalized()
 			if gf.dot(face) < 0.5: gf = face
 		g.face = (g.face as Vector2).lerp(gf, 0.08).normalized()
-		if i < crewed and state != St.ROUT:
+		if i < crewed and state != St.ROUT and not on_foot:
 			g.reload -= dt * (1.0 if morale > Config.SHAKEN else 0.75) * clampf(n / float(guns.size() * 4), 0.4, 1.0)
-		if g.reload <= 0.0 and state == St.HOLD and setup_t <= 0.0 and i < crewed and not hold_fire:
+		if g.reload <= 0.0 and state == St.HOLD and setup_t <= 0.0 and i < crewed and not hold_fire and not on_foot:
 			if aim_point != Vector2.INF or (target and target.active()):
 				if gf.dot((aim_at() - g.pos).normalized()) > 0.9 and battle.fire_cannon(self, g):
 					g.reload = Config.CANNON_RELOAD * randf_range(0.85, 1.2)

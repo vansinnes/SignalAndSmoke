@@ -7,7 +7,7 @@ var args
 func _ready():
 	args = OS.get_cmdline_user_args()
 	seed(int(args[1]) if args.size() > 1 else 1)
-	b = load("res://main.tscn").instantiate()
+	Terrain.want = args[2] if args.size() > 2 else "classic"; b = load("res://main.tscn").instantiate()
 	add_child(b)
 	b.set_physics_process(false); b.set_process(false)
 	if args[0] == "ai":

@@ -133,3 +133,47 @@ def tree(kind, lod):
 def flagcloth(w=1.5, h=1.1):
     G = [[V(w * u, h * v - .10 * u * u, .13 * u * sin(u * 6.2 + v * .8)) for v in np.linspace(0, 1, 6)] for u in np.linspace(0, 1, 28)]
     return G
+
+# ---- farm country. Wood = weathered timber, Coat/Trousers = field stone, Canvas = straw, White = plaster, Facing = roof tiles
+def fence(lod):
+    """three metres of split rails, running along x"""
+    m = Model(lod); r = m.rng; r.seed(21)
+    m.limb(0, WOOD, [((-1.5, -.35, 0), .070, .060), ((-1.5, .6, .01), .066, .056), ((-1.49, 1.20, .01), .055, .048)], n=7, n1=4, sub=1, p=4, jitter=.10)
+    m.limb(0, WOOD, [((0, -.35, .02), .050, .045), ((.01, .6, .03), .048, .043), ((0, 1.12, .02), .040, .036)], n=7, n1=4, sub=1, p=4, jitter=.12)
+    for k, y in enumerate((.34, .70, 1.05)):
+        a = [r.uniform(-.045, .045) for _ in range(4)]
+        m.limb(0, WOOD, [((-1.62, y + a[0], -.06), .040, .050), ((-.5, y + a[1] * .6, -.055), .046, .060), ((.5, y + a[2] * .6, -.06), .044, .056), ((1.62, y + a[3], -.075), .036, .046)], side=V(0, 0, 1), n=7, n1=4, sub=1, p=3, jitter=.12)
+    return m
+def wall(lod):
+    """three metres of dry stone wall, running along x"""
+    m = Model(lod); r = m.rng; r.seed(22)
+    m.box(0, COAT, (0, .36, 0), (1.5, .52, .17), .01)
+    for row, (y, h, d) in enumerate(((.10, .20, .27), (.42, .15, .25), (.68, .13, .23), (.90, .10, .25))):
+        x = -1.5
+        while x < 1.46:
+            w = min(r.uniform(.30, .58), 1.5 - x)
+            if 1.5 - x - w < .12: w = 1.5 - x
+            c = COAT if r.random() < .62 else LEGS
+            m.box(0, c, (x + w / 2, y + r.uniform(-.015, .015), r.uniform(-.02, .02)), (w / 2 - .008, h - .012, d + r.uniform(-.03, .03)), .035, rot=rotz(r.uniform(-.04, .04)), taper=r.uniform(.90, .98))
+            x += w
+    return m
+def haystack(lod):
+    m = Model(lod); m.rng.seed(23)
+    m.stack(0, CANVAS, [(-.2, 1.9, 1.9), (.5, 2.15, 2.15), (1.4, 2.05, 2.05), (2.3, 1.35, 1.35), (3.0, .45, .45), (3.25, .08, .08)], n=16, n1=8, sub=2, jitter=.05)
+    m.tube(0, WOOD, [(0, 2.8, 0), (.03, 3.7, .02)], .05, n=6, sub=1)
+    return m
+def farmhouse(lod):
+    m = Model(lod); W, D, H, R = 6.0, 3.3, 3.0, 3.1
+    m.box(0, COAT, (0, -.1, 0), (W + .10, .55, D + .10), .03)
+    m.box(0, WHITE, (0, 1.6, 0), (W, 1.45, D), .02)
+    for s in (-1, 1):   # gables, then the two roof slopes
+        m.add(0, WHITE, [V(s * W, H, -D), V(s * W, H, D), V(s * W, H + R - .1, 0), V(s * (W - .2), H, -D), V(s * (W - .2), H, D), V(s * (W - .2), H + R - .1, 0)], [[0, 1, 2], [3, 5, 4], [0, 3, 4, 1], [1, 4, 5, 2], [2, 5, 3, 0]])
+        e = V(0, H - .32, s * (D + .42)); t = V(0, H + R, 0); up = unit(np.cross(V(1, 0, 0), t - e)) * .10
+        if up[1] < 0: up = -up
+        a, b = V(-W - .4, 0, 0), V(W + .4, 0, 0)
+        m.add(0, FACING, [a + e, b + e, b + t, a + t, a + e + up, b + e + up, b + t + up, a + t + up], [[0, 1, 2, 3], [4, 5, 6, 7], [0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7]])
+        for x in (-4.4, -2.2, 2.2, 4.4):
+            m.box(0, BLACK, (x, 1.85, s * (D + .005)), (.42, .55, .03), .005); m.box(0, WOOD, (x - .62, 1.85, s * (D + .03)), (.19, .58, .03), .005); m.box(0, WOOD, (x + .62, 1.85, s * (D + .03)), (.19, .58, .03), .005)
+        m.box(0, WOOD, (0, 1.25, s * (D + .02)), (.55, 1.05, .05), .01)
+    m.box(0, COAT, (3.6, H + R - .1, .0), (.45, 1.0, .40), .02)
+    return m

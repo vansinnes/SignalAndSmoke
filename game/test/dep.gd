@@ -10,7 +10,7 @@ func drag(btn, a, c):
 	mouse(btn, true, a); fr(); mouse(btn, false, c); fr()
 func fr(): b.player._process(0.01)
 func _ready():
-	seed(3); b = load("res://main.tscn").instantiate(); add_child(b); await get_tree().process_frame
+	seed(3); Terrain.want = "classic"; b = load("res://main.tscn").instantiate(); add_child(b); await get_tree().process_frame
 	b.set_physics_process(false); b.player.set_process(false); d = b.player.deploy
 	RenderingServer.render_loop_enabled = false # needs --fixed-fps
 	b.player._unhandled_input(click()); ok("click opens deployment", b.deploying and not b.running and b.time == 0.0)
@@ -27,7 +27,7 @@ func _ready():
 	key(KEY_3); key(KEY_C); ok("square", u[2].form == 2); key(KEY_Z)
 	drag(1, b.nets[0].post, Vector2(-40, 230)); ok("post moves", b.nets[0].post.distance_to(Vector2(-40, 230)) < 2)
 	drag(1, b.generals[0].pos, Vector2(20, -100)); ok("general stays in the box %s" % b.generals[0].pos, b.generals[0].pos.distance_to(Vector2(20, 54)) < 3)
-	key(KEY_ESCAPE); ok("esc shows the title", not b.deploying and not b.running); b.player._unhandled_input(click()); ok("and back", b.deploying)
+	key(KEY_ESCAPE); ok("esc first lets go of the units", b.deploying and b.player.selected.is_empty()); key(KEY_ESCAPE); ok("esc shows the title", not b.deploying and not b.running); b.player._unhandled_input(click()); ok("and back", b.deploying)
 	d.zoom = 45.0; d.centre = Vector2(-20, 110); d.tilt = -0.5; key(KEY_1); fr(); await snap("d3")
 	key(KEY_BACKSPACE); ok("reset", u[1].anchor == Vector2(-42, 105) and b.nets[0].post == Vector2(8, 172))
 	var t0 = u[7].guns[0].reload

@@ -17,6 +17,10 @@ func place(p: Vector2, f: Vector2, state := 0.0, age := 1.0, speed := 0.0, lift 
 	var b := Basis(Vector3(-f.y, 0, f.x), Vector3.UP, Vector3(-f.x, 0, -f.y))
 	var at := Terrain.v3(p, lift)
 	multimesh.set_instance_transform(0, Transform3D(b, at))
+	var j := Terrain.jump(p, f * speed) if state != 4.0 else -1.0
+	if j >= 0.0:
+		state = 11.0
+		age = j * 0.7
 	multimesh.set_instance_custom_data(0, Color(state, age, f.x * speed, f.y * speed))
 	var cam := get_viewport().get_camera_3d() if is_inside_tree() else null
 	if cam:

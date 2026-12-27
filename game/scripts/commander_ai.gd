@@ -131,6 +131,9 @@ func _decide(u: Unit) -> Dictionary:
 	if d < 60.0 and u.state == Unit.St.HOLD:
 		if (e.morale < 32.0 and u.morale > 45.0) or (e.kind == Unit.Kind.ART and u.morale > 50.0):
 			return {type = "charge", foe = e}
+		# his grenadiers, and any company that has the upper hand, finish it with a volley and the bayonet
+		if e.kind == Unit.Kind.INF and u.plan != "vcharge" and u.morale > 62.0 and u.morale > e.morale + (4.0 if u.look == "grenadier" else 16.0) and u.n > e.n * 0.8 and t - float(last.get(u, 0.0)) > 20.0:
+			return {type = "vcharge", foe = e}
 		return {}
 	if t < advance_at or u.morale < 30.0 or u.state != Unit.St.HOLD:
 		return {}

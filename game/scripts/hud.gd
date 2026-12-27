@@ -54,13 +54,18 @@ func _draw() -> void:
 	# crosshair, and whom you would attack
 	if not battle.player.selected.is_empty() and not battle.player.wheel and g.up():
 		var foe := battle.player.looked_enemy()
-		if foe: txt(Vector2(0, h * 0.5 - 22), "Enemy %s, %d m" % [foe.uname, int(foe.anchor.distance_to(g.pos))], 14, Color(1, 0.6, 0.5), HORIZONTAL_ALIGNMENT_CENTER, w)
+		if foe: txt(Vector2(0, h * 0.5 - 22), "Enemy %s%s, %d m" % [foe.uname, " (%s)" % foe.what().to_lower() if foe.what() != "" else "", int(foe.anchor.distance_to(g.pos))], 14, Color(1, 0.6, 0.5), HORIZONTAL_ALIGNMENT_CENTER, w)
 	if not battle.player.wheel: draw_circle(Vector2(w, h) * 0.5, 2.0, Color(1, 1, 1, 0.8))
 	if battle.player.fov < 30.0:
 		var r := h * 0.47
 		draw_arc(Vector2(w, h) * 0.5, r + 700, 0, TAU, 96, Color(0, 0, 0, 0.95), 1400.0)
 	if battle.player.fov < 30.0:
 		txt(Vector2(0, h * 0.5 + 0.40 * h), "%d m" % int(battle.player.look_at_ground.distance_to(battle.generals[0].pos)), 18, PAPER, HORIZONTAL_ALIGNMENT_CENTER, w)
+	if battle.player.placing:
+		var pl := battle.player.place_plan()
+		var safe := pl.values().any(func(q: Dictionary) -> bool: return q.cover)
+		txt(Vector2(0, h * 0.5 + 46), "Left click: march here, %d m%s" % [int(battle.player.look_at_ground.distance_to(battle.player.selected[0].anchor)) if not battle.player.selected.is_empty() else 0, ", behind the fence" if safe else ""], 18, Color(0.6, 1, 0.6) if safe else Color(1, 0.85, 0.35), HORIZONTAL_ALIGNMENT_CENTER, w)
+		txt(Vector2(0, h * 0.5 + 68), "Mouse wheel turns their front. Esc cancels", 14, Color(PAPER, 0.85), HORIZONTAL_ALIGNMENT_CENTER, w)
 	if battle.frozen or battle.slow:
 		txt(Vector2(0, 62), "PAUSED" if battle.frozen else "HALF SPEED", 26, Color(1, 0.82, 0.3), HORIZONTAL_ALIGNMENT_CENTER, w)
 		txt(Vector2(0, 84), "Look around, use the spyglass, give orders. Space continues" if battle.frozen else "Tab for full speed, Space to pause", 15, Color(PAPER, 0.85), HORIZONTAL_ALIGNMENT_CENTER, w)
@@ -85,7 +90,7 @@ func _draw() -> void:
 	_signals(w, net)
 	# the general
 	var x := w - 270.0
-	var by := h - 172.0
+	var by := h - 186.0
 	draw_rect(Rect2(x, by, 250, 58), INK)
 	txt(Vector2(x + 10, by + 20), "General" + (" (wounded)" if not g.up() else ""), 15)
 	for i in g.lives:
@@ -139,22 +144,23 @@ func _cards(w: float, h: float) -> void:
 	var cw := minf(148.0, (w - 40.0) / mine.size() - 6.0)
 	var x := (w - mine.size() * (cw + 6)) * 0.5
 	for u: Unit in mine:
-		var y := h - 102.0
-		card_rects[u] = Rect2(x, y, cw, 88)
+		var y := h - 116.0
+		card_rects[u] = Rect2(x, y, cw, 102)
 		var sel := u in battle.player.selected
 		var stale := battle.time - u.seen_t
 		var fade := 0.55 if stale > 3.0 else 1.0
-		draw_rect(Rect2(x, y, cw, 88), Color(0.28, 0.22, 0.08, 0.88) if sel else INK)
-		if sel: draw_rect(Rect2(x, y, cw, 88), Color(1, 0.82, 0.3), false, 2)
+		draw_rect(Rect2(x, y, cw, 102), Color(0.28, 0.22, 0.08, 0.88) if sel else INK)
+		if sel: draw_rect(Rect2(x, y, cw, 102), Color(1, 0.82, 0.3), false, 2)
 		txt(Vector2(x + 8, y + 20), "%d  %s" % [u.key, u.uname], 14, Color(PAPER, fade), HORIZONTAL_ALIGNMENT_LEFT, cw - 10)
+		if u.what() != "": txt(Vector2(x + 8, y + 35), u.what(), 12, Color(1, 0.82, 0.3, 0.85 * fade), HORIZONTAL_ALIGNMENT_LEFT, cw - 10)
 		if u.gone:
-			txt(Vector2(x + 8, y + 46), "All sent forward" if u.is_reserve and u.broke_count == 0 else "Gone from the field", 13, Color(0.7, 0.6, 0.55))
+			txt(Vector2(x + 8, y + 58), "All sent forward" if u.is_reserve and u.broke_count == 0 else "Gone from the field", 13, Color(0.7, 0.6, 0.55))
 		else:
-			txt(Vector2(x + 8, y + 42), "%d men" % u.seen_n, 16, Color(1, 1, 1, fade))
-			draw_rect(Rect2(x + 8, y + 50, cw - 16, 6), Color(0, 0, 0, 0.6))
-			draw_rect(Rect2(x + 8, y + 50, (cw - 16) * u.seen_morale / 100.0, 6), Color(mood_col(u.seen_morale), fade))
+			txt(Vector2(x + 8, y + 56), "%d men" % u.seen_n, 16, Color(1, 1, 1, fade))
+			draw_rect(Rect2(x + 8, y + 64, cw - 16, 6), Color(0, 0, 0, 0.6))
+			draw_rect(Rect2(x + 8, y + 64, (cw - 16) * u.seen_morale / 100.0, 6), Color(mood_col(u.seen_morale), fade))
 			if stale > 3.0:
-				txt(Vector2(x + 8, y + 76), "last seen %d s ago" % int(stale), 13, Color(0.95, 0.7, 0.4))
+				txt(Vector2(x + 8, y + 90), "last seen %d s ago" % int(stale), 13, Color(0.95, 0.7, 0.4))
 			else:
 				var st: String = ["Holding", "Marching", "Charging", "Hand to hand", "ROUTING", "Riding around", "Guarding", "Skirmishing"][u.state]
 				if battle.deploying: st = "Ready"
@@ -164,26 +170,30 @@ func _cards(w: float, h: float) -> void:
 				elif u.state == Unit.St.SKIRMISH: st = ["Waiting to dash", "Dashing in!", "Pistols!", "Riding out"][u.sk_phase]
 				elif u.state == Unit.St.MOVE and u.own_turn: st = "Turning to face"
 				elif u.state == Unit.St.HOLD and u.watch: st = "Watching " + ["infantry", "cavalry", "guns"][u.watch.kind]
-				if u.kind == Unit.Kind.ART and u.state == Unit.St.HOLD and not battle.deploying:
+				if u.on_foot and u.state != Unit.St.ROUT: st = "Back to the guns" if u.going_back else ("On foot: " + st.to_lower())
+				if u.at_guns() and u.state == Unit.St.HOLD and not battle.deploying:
 					var shot: String = {auto = "", ball = "Ball: ", canister = "Canister: "}[u.ammo]
 					if u.lane_blocked: st = "Own men in the way"
 					elif u.target: st = shot + ("target" if u.prefer == u.target else "free") + ", %d m" % int(u.gap(u.target))
 					else: st = shot + ("out of range" if u.prefer else ("waiting" if u.ammo == "canister" else "no target"))
 				if u.plan == "attack" and u.state in [Unit.St.MOVE, Unit.St.HOLD] and u.kind == Unit.Kind.INF: st = "Attack: " + st.to_lower()
+				elif u.plan == "vcharge" and u.state in [Unit.St.MOVE, Unit.St.HOLD]: st = ["Closing in", "Making ready", "Volley!"][u.salvo]
 				elif u.plan == "flank" and u.kind == Unit.Kind.INF: st = "Flanking"
+				if u.to_cover and u.state == Unit.St.MOVE: st = "To the fence"
+				elif u.cover > 0.4: st += ", in cover"
 				if u.form == Unit.Form.SQUARE: st += ", square"
 				elif u.form == Unit.Form.COLUMN: st += ", column"
-				txt(Vector2(x + 8, y + 76), st, 13, Color(PAPER, 0.85), HORIZONTAL_ALIGNMENT_LEFT, cw - 10)
+				txt(Vector2(x + 8, y + 90), st, 13, Color(PAPER, 0.85), HORIZONTAL_ALIGNMENT_LEFT, cw - 10)
 		x += cw + 6
 
 func _menu(h: float) -> void:
 	var p := battle.player
-	var rows: Array = [["Hold Q", "Give an order"], ["F", "Manual drill"]]
+	var rows: Array = [["Hold Q", "Give an order"], ["F", "Manual drill"], ["Esc", "Choose nobody"]]
 	if p.drill:
 		rows = []
 		for i in Player.DRILL.size(): rows.append([str((i + 1) % 10), Player.DRILL[i][1]])
 		rows.append(["F", "Close"])
-	var y := h - 130.0 - rows.size() * 22.0
+	var y := h - 144.0 - rows.size() * 22.0
 	draw_rect(Rect2(16, y - 10, 250, rows.size() * 22.0 + 16), INK)
 	for q: Array in rows:
 		y += 22
@@ -255,9 +265,9 @@ func _signals(w: float, net: SignalNet) -> void:
 
 func _deploy(w: float, h: float) -> void:
 	var d := battle.player.deploy
-	_wind(Vector2(w - 240, h - 196), d.yaw)
+	_wind(Vector2(w - 240, h - 210), d.yaw)
 	txt(Vector2(0, 44), "Place your army", 32, PAPER, HORIZONTAL_ALIGNMENT_CENTER, w)
-	txt(Vector2(0, 70), "Stay inside the gold box. The red box is where the enemy deploys.", 16, Color(PAPER, 0.85), HORIZONTAL_ALIGNMENT_CENTER, w)
+	txt(Vector2(0, 70), "%s. Press N for another field. Stay inside the gold box, the enemy deploys in the red one." % Terrain.TITLES[Terrain.kind], 16, Color(PAPER, 0.85), HORIZONTAL_ALIGNMENT_CENTER, w)
 	_tags()
 	for t: Array in [[battle.generals[0].pos, "You"], [battle.nets[0].post, "Signal post"]]:
 		var p := Terrain.v3(t[0], 9.0)
@@ -265,14 +275,14 @@ func _deploy(w: float, h: float) -> void:
 			txt(battle.player.cam.unproject_position(p) - Vector2(60, 0), t[1], 15, Color(1, 0.85, 0.4), HORIZONTAL_ALIGNMENT_CENTER, 120)
 	_cards(w, h)
 	var rows := [["Left click", "Choose a unit"], ["Left drag", "Move it, or box-select"], ["Right click", "Put chosen units here"], ["Right drag", "Draw the line they form"], ["Q  E", "Turn chosen units"],
-		["Z  X  C", "Line, column, square"], ["1 to 9, 0", "Choose by number"], ["W A S D", "Move the view"], ["Wheel", "Zoom"], ["Middle drag", "Turn the view"], ["Backspace", "Reset everything"]]
-	var y := h - 130.0 - rows.size() * 22.0
+		["Z  X  C", "Line, column, square"], ["1 to 9, 0", "Choose by number"], ["W A S D", "Move the view"], ["Wheel", "Zoom"], ["Middle drag", "Turn the view"], ["Backspace", "Reset everything"], ["N", "Another field"]]
+	var y := h - 144.0 - rows.size() * 22.0
 	draw_rect(Rect2(16, y - 10, 306, rows.size() * 22.0 + 16), INK)
 	for r: Array in rows:
 		y += 22
 		txt(Vector2(28, y - 6), r[0], 14, Color(1, 0.82, 0.3))
 		txt(Vector2(130, y - 6), r[1], 14)
-	start_rect = Rect2(w - 270, h - 172, 250, 52)
+	start_rect = Rect2(w - 270, h - 186, 250, 52)
 	var over := start_rect.has_point(get_viewport().get_mouse_position())
 	draw_rect(start_rect, Color(0.62, 0.45, 0.13) if over else Color(0.45, 0.32, 0.09))
 	draw_rect(start_rect, Color(1, 0.82, 0.3), false, 2)
@@ -291,7 +301,7 @@ func _title(w: float, h: float) -> void:
 	txt(Vector2(x, y + 40), "Smoke and Signal" if battle.time == 0.0 else "Paused", 54)
 	txt(Vector2(x, y + 82), "You command by flag. No unit knows what you want until its own flag answers.", 20, Color(PAPER, 0.85))
 	var a := [["W A S D", "Ride, Shift to gallop"], ["Right mouse", "Spyglass"], ["Left mouse", "Sabre"], ["E", "Rally the men around you"], ["", ""],
-		["1 to 9", "Choose a unit, 0 for all infantry"], ["Tap Q", "Choose the unit you look at"], ["Hold Q", "Order wheel: push the mouse, let go"], ["", ""],
+		["1 to 9", "Choose a unit, 0 for all infantry"], ["Tap Q", "Choose the unit you look at"], ["Hold Q", "Order wheel: push the mouse, let go"], ["Esc", "Let go of the chosen units, then menu"], ["", ""],
 		["Space", "Pause to think"], ["Tab", "Half speed"], ["M", "Move the signal post here"], ["F", "Manual drill, if you want it"]]
 	var yy := y + 136.0
 	for l: Array in a:
@@ -308,6 +318,7 @@ func _title(w: float, h: float) -> void:
 		"",
 		"Pin the enemy from the front, then send someone round his flank.",
 		"Muskets: deadly at 25 m, fair at 50 m, poor at 100 m.",
+		"A company near a fence takes cover behind it. Cannon balls break fences.",
 		"You can be shot. Without you the officers act alone and lose heart."]
 	yy = y + 136.0
 	for t: String in tips:

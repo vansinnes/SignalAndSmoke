@@ -2,6 +2,7 @@ class_name Battle extends Node3D
 ## Sets up the field, runs the battle clock and answers questions like
 ## "who is the nearest enemy?" for everyone else.
 
+static var straight_in := false   # skip the title, the player only asked for another field
 var time := 0.0
 var running := false
 var deploying := false     # placing troops, clock stopped
@@ -21,6 +22,7 @@ var sfx: Sfx
 var player: Player
 var hud: Hud
 var grass: Grass
+var scenery: Scenery
 var start_men := [0, 0]
 var balls: Array[Dictionary] = []
 var fallen: Fallen
@@ -72,6 +74,9 @@ func _ready() -> void:
 	hud.setup(self)
 	for u in units:
 		u.tick(0.02)
+	if straight_in:
+		straight_in = false
+		player.start()
 	player._process(0.0)   # put the camera in place before the first picture is drawn
 
 func _army(s: int, z: float) -> void:
@@ -98,13 +103,9 @@ func _unit(s: int, k: Unit.Kind, nm: String, at: Vector2, f: Vector2, count: int
 	start_men[s] += count
 
 func _scenery() -> void:
-	var g := MeshInstance3D.new()
-	g.mesh = Terrain.make_mesh()
-	var gm := ShaderMaterial.new()
-	gm.shader = load("res://shaders/ground.gdshader")
-	g.material_override = gm
-	g.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(g)
+	scenery = Scenery.new()
+	add_child(scenery)
+	scenery.build()
 	var sun := DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-38, -55, 0)
 	sun.light_color = Color(1.0, 0.93, 0.8)
@@ -132,38 +133,6 @@ func _scenery() -> void:
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
-	# trees around the edges of the field, detailed ones nearest to you
-	var spots: Array[Vector2] = []
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 7
-	while spots.size() < 900:
-		var p := Vector2(rng.randf_range(-1000, 1000), rng.randf_range(-1000, 1000))
-		var inside := absf(p.x) < 285 and absf(p.y) < 330
-		if inside or Terrain.noise.get_noise_2d(p.x * 1.4 + 500, p.y * 1.4) < 0.12:
-			continue
-		spots.append(p)
-	var mat := Models.material(0, "tree")
-	for kind in 3:
-		for near in 2:
-			var here: Array[Vector2] = []
-			for k in spots.size():
-				var close := absf(spots[k].x) < 390 and absf(spots[k].y) < 420
-				if k % 3 == kind and close == (near == 1):
-					here.append(spots[k])
-			var tm := MultiMesh.new()
-			tm.transform_format = MultiMesh.TRANSFORM_3D
-			tm.use_custom_data = true
-			tm.mesh = Models.lods("tree_%d" % kind)[0 if near else 2]
-			tm.instance_count = here.size()
-			for i in here.size():
-				var p := here[i]
-				var b := Basis(Vector3.UP, rng.randf() * TAU) * Basis.from_scale(Vector3(1.35, rng.randf_range(0.95, 1.05), 1.35))
-				tm.set_instance_transform(i, Transform3D(b, Vector3(p.x, Terrain.raw(p.x, p.y), p.y)))
-				tm.set_instance_custom_data(i, Color(0, 9, 0, 0))
-			var ti := MultiMeshInstance3D.new()
-			ti.multimesh = tm
-			ti.material_override = mat
-			add_child(ti)
 
 # ---------------------------------------------------------------- clock
 
@@ -362,7 +331,7 @@ func cavalry_coming(u: Unit, d: float) -> Unit:
 func pick_target(u: Unit) -> Unit:
 	if u.kind == Unit.Kind.CAV:
 		return null
-	var art := u.kind == Unit.Kind.ART
+	var art := u.at_guns()
 	var reach := Config.MUSKET_RANGE
 	if art: reach = Config.CANISTER_REACH if u.ammo == "canister" else Config.CANNON_RANGE
 	if art and u.prefer and u.prefer.active():
@@ -431,8 +400,9 @@ func shoot(u: Unit, i: int, p: Vector2, dir: Vector2) -> void:
 	if t.form == Unit.Form.COLUMN: c *= 1.3
 	elif t.form == Unit.Form.SQUARE: c *= 1.2
 	if t.kind == Unit.Kind.CAV: c *= 1.25 if t.pace() < 6.0 else Config.MOVING_TARGET
-	elif t.kind == Unit.Kind.ART: c *= 0.4
+	elif t.at_guns(): c *= 0.4
 	if u.morale < Config.SHAKEN: c *= 0.8
+	if t.cover > 0.0 and dir.dot(t.face) < -0.4: c *= 1.0 - Config.COVER * t.cover
 	if randf() < c:
 		var j := randi() % t.n
 		if t.pos[j].distance_to(t.anchor) < t.half_w + 20.0:
@@ -544,7 +514,7 @@ func fire_cannon(u: Unit, g: Dictionary) -> bool:
 	sfx.play("cannon", mz, 0.0, 0)
 	if u.aim_point == Vector2.INF and t and t.active() and (u.ammo == "canister" or (u.ammo == "auto" and l < Config.CANISTER_RANGE)):
 		for k in 24:
-			if t.n > 0 and randf() < Config.CANISTER_HITS * exp(-l / 70.0):
+			if t.n > 0 and randf() < Config.CANISTER_HITS * exp(-l / 70.0) * (1.0 - Config.COVER * t.cover if dir.dot(t.face) < -0.4 else 1.0):
 				t.kill(randi() % t.n, p, true)
 				u.kills_total += 1
 		var eg := generals[1 - u.side]
@@ -592,6 +562,9 @@ func _balls(dt: float) -> void:
 		if c.y < gh + 2.3:
 			var a2 := Vector2(a.x, a.z)
 			var c2 := Vector2(c.x, c.z)
+			if c.y < gh + 1.15:
+				var hit := Terrain.panel_between(a2, c2)
+				if not hit.is_empty(): break_fence(hit)
 			for u in units:
 				if u.side == b.side or u.gone or u.anchor.distance_to(c2) > u.half_w + u.half_d + 6.0:
 					continue
@@ -613,6 +586,29 @@ func _balls(dt: float) -> void:
 		if Vector2(b.v.x, b.v.z).length() < 32.0 or b.hits >= Config.BALL_MAX_HITS or absf(c.x) > 420.0 or absf(c.z) > 420.0:
 			b.node.queue_free()
 			balls.remove_at(i)
+
+## Guns are never left standing in the middle of a fence.
+func clear_guns() -> void:
+	for u in units:
+		for g in u.guns:
+			for d: Vector2 in [Vector2(2.4, 0), Vector2(-2.4, 0), Vector2(0, 2.4), Vector2(0, -2.4)]:
+				var hit := Terrain.panel_between(g.pos, g.pos + d)
+				if not hit.is_empty(): scenery.smash(hit[0], hit[1])
+
+func break_fence(hit: Array) -> void:
+	scenery.smash(hit[0], hit[1])
+	var p: Vector2 = Terrain.FA[hit[0]] + Terrain.FD[hit[0]] * (hit[1] + 0.5) * Terrain.PANEL
+	for k in 3: smoke.puff(Terrain.v3(p, 0.6) + Vector3(randf() - 0.5, 0, randf() - 0.5), Vector2.ZERO, 0.7, 2, time)
+	sfx.play("dirt", Terrain.v3(p, 0.5))
+
+## Is there space for this unit to line up here without standing in a friend?
+func room_at(u: Unit, at: Vector2, f: Vector2) -> bool:
+	for o in units:
+		if o != u and o.side == u.side and not o.gone and o.state != Unit.St.ROUT:
+			var d := (o.goal if o.state == Unit.St.MOVE else o.anchor) - at
+			if absf(d.dot(f)) < 7.0 and absf(d.cross(f)) < o.half_w + u.half_w + 1.0:
+				return false
+	return true
 
 func add_corpse(u: Unit, i: int, _from: Vector2, cannon := false) -> void:
 	var hurt := u.kind != Unit.Kind.CAV and randf() < Config.WOUNDED * (0.45 if cannon else 1.0)

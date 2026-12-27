@@ -6,6 +6,7 @@ const LEAST := 3.0          # seconds the picture stays up, even on a fast compu
 const HINTS := ["Look at an enemy, hold Q and push up: Attack.",
 	"Pin the enemy from the front, then send someone round his flank.",
 	"Muskets are deadly at 25 metres and nearly useless at 100.",
+	"A line behind a fence is hard to hit. Give it one to hold.",
 	"Smoke hides your flags. Mind the wind when you place the signal post.",
 	"Ride close to steady your men, but not close to the enemy.",
 	"The enemy general commands by flag too. So does his signal post."]
@@ -33,7 +34,7 @@ func _everything() -> Array[String]:
 	for side in 2:
 		for k in ["line", "grenadier", "light", "reserve", "gunner", "officer", "signalman", "hussar", "dragoon", "general", "aide", "finial"]:
 			out.append("res://models/%s.glb" % Models.key(k, side))
-	for f in ["cannon", "cannonball", "tower", "tree_0", "tree_1", "tree_2"]:
+	for f in ["cannon", "cannonball", "tower", "tree_0", "tree_1", "tree_2", "fence", "wall", "farmhouse", "haystack"]:
 		out.append("res://models/%s.glb" % f)
 	for nm: String in Sfx.COUNT:
 		for i in Sfx.COUNT[nm]:
