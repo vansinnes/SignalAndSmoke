@@ -50,7 +50,7 @@ func _ready():
 	us = setup([7, 11], [[Vector2(0, 40), N], [Vector2(0, -20), S]]); var gun = us[0]; gun.hold_fire = false; us[1].hold_fire = true; run(3); ok("at 57 m they serve the guns", gun.at_guns())
 	put(us[1], Vector2(0, 12), S); us[1].may_turn = false; run(4); var gp = gun.guns[0].pos
 	ok("at 25 m they take up muskets, form %d, %d m behind the guns" % [gun.form, gun.anchor.distance_to(gun.gun_anchor)], gun.on_foot and gun.form == 0); var l0 = us[1].losses; run(25); print("INFO 24 gunners shot %d in 25 s" % (us[1].losses - l0))
-	us[1]._apply({type = "charge", foe = gun}); run(8); print("INFO charged: gunners state %s, lost %d, attackers lost %d" % ["HMCXRFGS"[gun.state], gun.losses, us[1].losses - l0])
+	us[1]._apply({type = "charge", foe = gun}); run(8); print("INFO charged: gunners state %s, lost %d, attackers lost %d" % ["HMCXRFGSBP"[gun.state], gun.losses, us[1].losses - l0])
 	us = setup([7, 11], [[Vector2(0, 40), N], [Vector2(0, 12), S]]); gun = us[0]; us[1].hold_fire = true; run(3); us[1].gone = true; run(25); ok("danger over: back at the guns", gun.at_guns() and gun.form == 3 and gun.anchor.distance_to(Vector2(0, 40)) < 0.5); run(20)
 	# a gun drives through a fence
 	us = setup([7], [[Vector2(0, 60), N]]); fence(Vector2(-60, 50), Vector2(60, 50)); us[0]._apply({type = "goto", at = Vector2(0, 35), face = N}); run(25); ok("guns break %d panels" % Array(Terrain.FP[-1]).count(0), Array(Terrain.FP[-1]).count(0) in range(4, 13))

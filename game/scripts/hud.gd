@@ -288,7 +288,7 @@ func _cards(w: float, h: float) -> void:
 			if stale > 3.0:
 				txt(Vector2(x + 8, y + 90), "last seen %d s ago" % int(stale), 13, Color(0.95, 0.7, 0.4))
 			else:
-				var st: String = ["Holding", "Marching", "Charging", "Hand to hand", "ROUTING", "Riding around", "Guarding", "Skirmishing"][u.state]
+				var st: String = ["Holding", "Marching", "Charging", "Hand to hand", "ROUTING", "Riding around", "Guarding", "Skirmishing", "Breaking through!", "Running them down"][u.state]
 				if battle.deploying: st = "Ready"
 				elif u.flag_down > 0.0: st = "FLAG DOWN"
 				elif u.state == Unit.St.HOLD and u.hold_fire: st = "Holding fire"

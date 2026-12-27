@@ -28,7 +28,7 @@ func _ready():
 			next += 30.0
 			var o = "%4d " % b.time
 			for u in b.units:
-				o += ("|| " if u == b.units[10] else "") + "%s%d/%d%s " % ["" if not u.gone else "x", u.n, u.morale, "HMCXRFGS"[u.state] + ("s" if u.form == 2 else "")]
+				o += ("|| " if u == b.units[10] else "") + "%s%d/%d%s " % ["" if not u.gone else "x", u.n, u.morale, "HMCXRFGSBP"[u.state] + ("s" if u.form == 2 else "")]
 			print(o)
 	print("END t=%d win=%d str %.2f %.2f avg %.2f ms/step worst %.1f" % [b.time, b.winner, b.strength(0), b.strength(1), (Time.get_ticks_usec()-t0)/1000.0/steps, worst])
 	for u in b.units: print(u.side, " ", u.uname, " n", u.n, " lost ", u.losses, " kills ", u.kills_total)

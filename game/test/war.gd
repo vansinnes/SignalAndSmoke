@@ -44,7 +44,7 @@ func _ready():
 	b.generals[0].hurt(500); ok("general down, battle goes on", not b.generals[0].up() and not b.over)
 	run(34); var m1 = 0.0; var acts = {}
 	for i in 7: m1 += u[i].morale
-	print("INFO leaderless 34 s: average morale %d -> %d; states %s" % [m0 / 7, m1 / 7, range(7).map(func(i): return "HMCXRFGS"[u[i].state])])
+	print("INFO leaderless 34 s: average morale %d -> %d; states %s" % [m0 / 7, m1 / 7, range(7).map(func(i): return "HMCXRFGSBP"[u[i].state])])
 	for l in b.hud.lines: print("     news: ", l.t)
 	run(4); ok("second in command after 35 s", b.generals[0].up())
 	b.generals[0].hurt(500); b.generals[0].down_t = 0.1; run(1); b.generals[0].hurt(500); run(60); ok("after the third he stays down and the battle still runs", not b.generals[0].up() and b.generals[0].lives == 0)

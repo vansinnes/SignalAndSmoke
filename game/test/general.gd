@@ -106,7 +106,7 @@ func trace(s):
 	tr = b.time + 15.0
 	var o = "%4d" % b.time
 	for q in [s, 1 - s]:
-		for u in b.units: if u.side == q: o += " %s%d/%d%s@%d,%d" % ["" if not u.gone else "x", u.n, u.morale, "HMCXRFGS"[u.state], u.anchor.x, u.anchor.y]
+		for u in b.units: if u.side == q: o += " %s%d/%d%s@%d,%d" % ["" if not u.gone else "x", u.n, u.morale, "HMCXRFGSBP"[u.state], u.anchor.x, u.anchor.y]
 		o += "  ||"
 	print(o)
 func kills(s): return b.units.reduce(func(c, u): return c + (u.kills_total if u.side == s else 0), 0)

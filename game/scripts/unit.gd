@@ -4,7 +4,7 @@ class_name Unit extends Node3D
 
 enum Kind {INF, CAV, ART}
 enum Form {LINE, COLUMN, SQUARE, BATTERY}
-enum St {HOLD, MOVE, CHARGE, MELEE, ROUT, FLANK, GUARD, SKIRMISH}
+enum St {HOLD, MOVE, CHARGE, MELEE, ROUT, FLANK, GUARD, SKIRMISH, BREAK, PURSUE}   # BREAK: riding through a formation, PURSUE: after men who run
 # soldier animation states, shared with soldier.gdshader
 const A_IDLE := 0.0
 const A_AIM := 1.0
@@ -267,6 +267,10 @@ func active() -> bool:
 ## A battery whose crew is serving the guns, not fighting on foot.
 func at_guns() -> bool:
 	return kind == Kind.ART and not on_foot
+
+## Big men on big horses: dragoons and their like.
+func heavy() -> bool:
+	return look == "dragoon"
 
 func what() -> String:
 	match look:

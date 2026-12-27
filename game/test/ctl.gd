@@ -36,7 +36,7 @@ func _ready():
 	fresh(); u = b.units; only([u[2], u[12]]); put(u[2], Vector2(0, 105), Vector2(0, -1)); put(u[12], Vector2(10, -60), Vector2(0, 1)); b.generals[0].pos = Vector2(0, 125); b.generals[0].fpos = Vector2(3, 126)
 	key(KEY_3); aim(u[12].anchor); pl = b.player; pl.order("attack"); var saw = {}; var dmin = 999.0
 	for i in 200:
-		run(1); saw["HMCXRFGS"[u[2].state]] = 1; if u[2].state == 0 and u[2].target: dmin = minf(dmin, u[2].gap(u[12]))
+		run(1); saw["HMCXRFGSBP"[u[2].state]] = 1; if u[2].state == 0 and u[2].target: dmin = minf(dmin, u[2].gap(u[12]))
 		if u[12].broke_count > 0 or u[2].broke_count > 0: break
 	print("INFO attack: states %s, fired from %d m, enemy lost %d broke %d, we lost %d broke %d, plan now %s" % [saw.keys(), dmin, u[12].losses, u[12].broke_count, u[2].losses, u[2].broke_count, u[2].plan])
 	# five companies attack: do they keep a line?
