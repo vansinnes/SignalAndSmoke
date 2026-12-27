@@ -4,7 +4,7 @@ class_name Hud extends Control
 const PAPER := Color(0.93, 0.87, 0.74)
 const INK := Color(0.07, 0.075, 0.08, 0.72)
 const KEYS := [["W A S D", "Ride, Shift to gallop"], ["Right mouse", "Spyglass"], ["Left mouse", "Sabre"], ["E", "Rally the men around you"],
-		["1 to 9", "Choose a unit, 0 for all infantry"], ["Tap Q", "Choose the unit you look at"], ["Hold Q", "Order wheel: push the mouse, let go"], ["Esc", "Let go of the chosen units, then menu"],
+		["1 to 9", "Choose a unit, 0 for all infantry"], ["Tap Q", "Choose the unit you look at"], ["Hold Q", "Order wheel: push the mouse, let go"], ["Hold left", "Move here: drag to choose their front"], ["Esc", "Let go of the chosen units, then menu"],
 		["Space", "Pause to think and give orders"], ["Tab", "Half speed"], ["N", "Map on or off"], ["M", "Move the signal post here"], ["F", "Manual drill, if you want it"]]
 const TIPS := ["Look at an enemy, hold Q and push up: Attack. Your officers do the rest.",
 		"Pause with Space as often as you like. Orders can be given meanwhile.",
@@ -102,7 +102,7 @@ func _draw() -> void:
 	var g := battle.generals[0]
 	var net := battle.nets[0]
 	# crosshair, and whom you would attack
-	if not battle.player.selected.is_empty() and not battle.player.wheel and g.up():
+	if not battle.player.selected.is_empty() and not battle.player.wheel and not battle.player.dragging and g.up():
 		var foe := battle.player.looked_foe()
 		if foe:
 			var old := battle.player.ghost_of(foe)
@@ -164,12 +164,30 @@ func _placing(w: float, h: float) -> void:
 	var pl := p.place_plan()
 	var safe := pl.values().any(func(q: Dictionary) -> bool: return q.cover)
 	var q := p.place_note(pl)
-	var y := h * 0.5 + 26.0
-	draw_rect(Rect2(w * 0.5 - 230, y, 460, 74), Color(INK, 0.8))
-	var far := int(p.look_at_ground.distance_to(p.selected[0].anchor)) if not p.selected.is_empty() else 0
-	txt(Vector2(0, y + 22), "Left click: march here, %d m%s" % [far, ", behind the fence" if safe else ""], 18, Color(0.6, 1, 0.6) if safe else Color(1, 0.85, 0.35), HORIZONTAL_ALIGNMENT_CENTER, w)
-	_ground(Vector2(w * 0.5, y + 44), q)
-	txt(Vector2(0, y + 65), "Mouse wheel turns their front. Esc cancels", 14, Color(PAPER, 0.85), HORIZONTAL_ALIGNMENT_CENTER, w)
+	# out of the way while you draw, or it would hide a front that faces you
+	var y := lerpf(h * 0.5 + 26.0, h - 208.0, smoothstep(0.0, 1.0, p.rise))
+	draw_rect(Rect2(w * 0.5 - 250, y, 500, 74), Color(INK, 0.8))
+	var far := int(p.place_at().distance_to(p.selected[0].anchor)) if not p.selected.is_empty() else 0
+	var then: String = "" if p.place_form < 0 else ", then form " + ["line", "column", "square"][p.place_form]
+	txt(Vector2(0, y + 23), "%s: march here, %d m%s%s" % ["Let go" if p.dragging else "Left click", far, then, ", behind the fence" if safe else ""], 18, Color(0.6, 1, 0.6) if safe else Color(1, 0.85, 0.35), HORIZONTAL_ALIGNMENT_CENTER, w)
+	txt(Vector2(0, y + 44), "They will face the way of the arrow" if p.drawn() else "Hold and drag to choose which way they face", 16, PAPER, HORIZONTAL_ALIGNMENT_CENTER, w)
+	_ground(Vector2(w * 0.5, y + 65), q)
+	_facing_dial(Vector2(w * 0.5 + 296, y + 37), pl, Color(0.6, 1, 0.6) if safe else Color(1, 0.85, 0.35))
+
+## Their front seen from above, with you at the bottom. Easy to read when they are far away.
+func _facing_dial(c: Vector2, pl: Dictionary, col: Color) -> void:
+	if pl.is_empty(): return
+	var f: Vector2 = Vector2.ZERO
+	for q: Dictionary in pl.values(): f += q.face
+	var d := f.normalized().rotated(-battle.player.cam_dir().angle() - PI * 0.5)
+	var r := d.orthogonal()
+	draw_circle(c, 40, Color(INK, 0.8))
+	draw_arc(c, 40, 0, TAU, 48, Color(PAPER, 0.35), 1.5, true)
+	draw_line(c - r * 23 - d * 5, c + r * 23 - d * 5, col, 7.0, true)
+	draw_line(c - d * 5, c + d * 18, col, 3.0, true)
+	draw_colored_polygon(PackedVector2Array([c + d * 32, c + d * 16 + r * 9, c + d * 16 - r * 9]), col)
+	draw_circle(c + Vector2(0, 40), 4.0, PAPER)
+	txt(c + Vector2(18, 48), "you", 13, Color(PAPER, 0.8))
 
 func _alarm(w: float, a: float) -> void:
 	var r := Rect2(w * 0.5 - 245, 100, 490, 64)
@@ -315,6 +333,10 @@ func _cards(w: float, h: float) -> void:
 func _menu(h: float) -> void:
 	var p := battle.player
 	var rows: Array = [["Hold Q", "Give an order"], ["F", "Manual drill"], ["Esc", "Choose nobody"]]
+	if p.placing: rows = [["Click", "March here"], ["Drag", "Choose their front"], ["Wheel", "Turn them a little"], ["Esc", "Cancel"]]
+	if p.placing and p.selected.any(func(u: Unit) -> bool: return Player.can_form(u, Unit.Form.COLUMN)):
+		var sq := p.selected.any(func(u: Unit) -> bool: return Player.can_form(u, Unit.Form.SQUARE))
+		rows.insert(3, ["Z X C" if sq else "Z X", "Line, column, square" if sq else "Line, column"])
 	if p.drill:
 		rows = []
 		for i in Player.DRILL.size(): rows.append([str((i + 1) % 10), Player.DRILL[i][1]])

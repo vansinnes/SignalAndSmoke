@@ -637,11 +637,11 @@ func break_fence(hit: Array) -> void:
 	sfx.play("dirt", Terrain.v3(p, 0.5))
 
 ## Is there space for this unit to line up here without standing in a friend?
-func room_at(u: Unit, at: Vector2, f: Vector2) -> bool:
+func room_at(u: Unit, at: Vector2, f: Vector2, hw := u.half_w) -> bool:
 	for o in units:
 		if o != u and o.side == u.side and not o.gone and o.state != Unit.St.ROUT:
 			var d := (o.goal if o.state == Unit.St.MOVE else o.anchor) - at
-			if absf(d.dot(f)) < 7.0 and absf(d.cross(f)) < o.half_w + u.half_w + 1.0:
+			if absf(d.dot(f)) < 7.0 and absf(d.cross(f)) < o.half_w + hw + 1.0:
 				return false
 	return true
 

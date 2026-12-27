@@ -1,5 +1,8 @@
 # Patch notes
 
+## Next patch
+- **Move here:** hold the left button and drag to choose which way they face. Z, X and C choose line, column or square for when they get there.
+
 ## 27 December 2026: High Ground and Hidden Troops
 
 ### New

@@ -184,6 +184,14 @@ const T_ACK := 0.9            # seconds a unit needs to answer
 const SMOKE_BLOCK := 0.8       # how much smoke a signal can pass through
 const RIDER_SPEED := 13.0
 
+# drawing with the mouse which way a unit should face (Move here)
+const DRAG_START := 4.0        # metres the pointer must move before it counts as a drag
+const DRAG_CLICK := 0.15       # seconds: let go sooner than this and it was a click
+const DRAG_REACH := 130.0      # how far the hand can pull the pointer, so turning back is always a short way
+const DRAG_SCALE := Vector2(0.1, 0.3)   # metres on the ground for each step of the mouse, near and far
+const DRAG_RISE := 0.3         # the view climbs this share of the distance to show the ground better
+const DRAG_RISE_MAX := 60.0
+
 # enemy general
 const GENERAL_STYLES := ["attacker", "careful", "schemer"]   # one is picked for each battle
 const GENERAL_FORMS_UP := {attacker = 50.0, careful = 100.0, schemer = 80.0}   # seconds before his line goes forward

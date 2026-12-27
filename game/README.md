@@ -44,8 +44,13 @@ mouse towards an order and let go. Time crawls while the wheel is open.
 
 The wheel only shows what the chosen unit can do.
 
-**Move here** gives you a circle with a cross on the ground. Left click sends them there, the mouse wheel turns
-their front, Esc cancels. It turns green when they will stand behind a fence.
+**Move here** gives you a circle with a cross on the ground. Left click sends them there, facing the way you look.
+Hold the left button and drag to choose which way they face: the spot stays, the arrow follows your hand and the
+order goes when you let go. Push up for away from you, pull down for towards you. A front you drew stands for
+20 seconds after they arrive, like a Face order, before the officer may turn it. The mouse wheel turns the front a
+little, Esc cancels. It turns green when they will stand behind a fence.
+While you point, Z, X and C choose line, column or square: they march as they are and form up like that when they
+get there. The same key again takes it back. An ordered square stands until cavalry has come and gone.
 Esc goes one step back at a time: stop pointing, let go of the chosen units, open the menu.
 
 ## The field

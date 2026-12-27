@@ -36,6 +36,13 @@ var wheel_v := Vector2.ZERO
 var placing := false      # Move here was chosen: the next left click says where
 var place_rider := false
 var place_turn := 0.0      # turned with the mouse wheel
+var place_form := -1       # Unit.Form they should take up when they get there, or -1 to stay as they are
+var dragging := false      # the left button is down: the spot is fixed, the mouse draws the front
+var drag_at := Vector2.ZERO
+var drag_v := Vector2.ZERO # how far the hand has moved, x to the right and y towards you
+var drag_ms := 0
+var drag_zoom := false     # the spyglass was up when the drag began
+var rise := 0.0            # the view climbs while you draw
 var lift := 0.0           # the view rises a little while you point
 var sent := {}             # unit -> where you last sent it, shown until it gets there
 var slices: Array = INF_WHEEL   # the orders on the open wheel
@@ -80,7 +87,11 @@ func _unhandled_input(e: InputEvent) -> void:
 	if battle.deploying:
 		deploy.input(e)
 		return
-	if e is InputEventMouseMotion and wheel:
+	if e is InputEventMouseMotion and dragging:
+		drag_v = (drag_v + e.relative).limit_length(Config.DRAG_REACH)
+	elif e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT and not e.pressed and dragging:
+		_place()
+	elif e is InputEventMouseMotion and wheel:
 		wheel_v = (wheel_v + e.relative).limit_length(150.0)
 	elif e is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		var k := 0.0025 * fov / 68.0
@@ -88,9 +99,9 @@ func _unhandled_input(e: InputEvent) -> void:
 		pitch = clampf(pitch - e.relative.y * k, -1.2, 0.5)
 	elif e is InputEventMouseButton and e.pressed and placing and battle.running and e.button_index != MOUSE_BUTTON_RIGHT:
 		match e.button_index:
-			MOUSE_BUTTON_LEFT: _place()
-			MOUSE_BUTTON_WHEEL_UP: place_turn = wrapf(place_turn - PI / 12.0, -PI, PI)
-			MOUSE_BUTTON_WHEEL_DOWN: place_turn = wrapf(place_turn + PI / 12.0, -PI, PI)
+			MOUSE_BUTTON_LEFT: _start_drag()
+			MOUSE_BUTTON_WHEEL_UP: _turn_place(-PI / 12.0)
+			MOUSE_BUTTON_WHEEL_DOWN: _turn_place(PI / 12.0)
 	elif e is InputEventMouseButton and e.pressed:
 		if not battle.running:
 			if e.button_index == MOUSE_BUTTON_LEFT:
@@ -149,6 +160,8 @@ func _key(e: InputEventKey) -> void:
 		_stop_placing()
 		q_down = true
 		q_t = 0.0
+	elif placing and k in [KEY_Z, KEY_X, KEY_C]:
+		_choose_form({KEY_Z: Unit.Form.LINE, KEY_X: Unit.Form.COLUMN, KEY_C: Unit.Form.SQUARE}[k])
 	elif k == KEY_F:
 		if selected.is_empty(): _pick_looked()
 		drill = not drill and not selected.is_empty()
@@ -205,6 +218,7 @@ func _start_placing(rider: bool) -> void:
 	placing = true
 	place_rider = rider
 	place_turn = 0.0
+	place_form = -1
 	note = {}
 	battle.choosing = true   # time crawls while you point
 	battle.set_speed()
@@ -212,6 +226,7 @@ func _start_placing(rider: bool) -> void:
 func _stop_placing() -> void:
 	if placing:
 		placing = false
+		dragging = false
 		battle.choosing = false
 		battle.set_speed()
 
@@ -219,17 +234,65 @@ func _place() -> void:
 	order("goto", place_rider)
 	_stop_placing()
 
+## The button goes down: they will stand here. What the mouse does until it comes up says which way they face.
+func _start_drag() -> void:
+	dragging = true
+	drag_at = look_at_ground
+	drag_v = Vector2.ZERO
+	drag_ms = Time.get_ticks_msec()
+	drag_zoom = Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)
+
+func _notification(what: int) -> void:
+	# the button may come up while another window has the mouse, so nothing is sent
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT: dragging = false
+
+## The mouse moves the pointer over the ground as if you saw it from above, not along the screen: up is away
+## from you, down is towards you. So a short pull turns them all the way round, however far off they are.
+func drag_pull() -> Vector2:
+	var f := cam_dir()
+	var k := clampf(Vector2(cam.position.x, cam.position.z).distance_to(drag_at) / 700.0, Config.DRAG_SCALE.x, Config.DRAG_SCALE.y)
+	return (Vector2(-f.y, f.x) * drag_v.x - f * drag_v.y) * k
+
+## Has the hand moved enough to mean a direction, or is this still just a click?
+func drawn() -> bool:
+	return dragging and Time.get_ticks_msec() - drag_ms > Config.DRAG_CLICK * 1000.0 and drag_pull().length() >= Config.DRAG_START
+
+func _turn_place(a: float) -> void:
+	if drawn(): drag_v = drag_v.rotated(a)
+	else: place_turn = wrapf(place_turn + a, -PI, PI)
+
+## Z, X, C while you point: how they form up when they get there. The same key again takes it back.
+func _choose_form(f: Unit.Form) -> void:
+	if not selected.any(func(u: Unit) -> bool: return can_form(u, f)):
+		battle.hud.log_line("Those units can't form up like that", Color(1, 0.8, 0.5))
+		return
+	place_form = -1 if place_form == f else f
+
+static func can_form(u: Unit, f: Unit.Form) -> bool:
+	return u.kind == Unit.Kind.INF or (u.kind == Unit.Kind.CAV and f != Unit.Form.SQUARE)
+
+## The formation this unit will stand in when it has marched there.
+func form_there(u: Unit) -> Unit.Form:
+	if place_form >= 0 and can_form(u, place_form): return place_form as Unit.Form
+	return Unit.Form.LINE if u.form == Unit.Form.SQUARE else u.form   # a square opens up to march
+
+func place_at() -> Vector2:
+	return drag_at if dragging else look_at_ground
+
 func place_face() -> Vector2:
+	if drawn(): return drag_pull().normalized()
 	return cam_dir().rotated(place_turn if placing else 0.0)
 
 ## Where the chosen units will really end up if you click now, fences counted in.
 func place_plan() -> Dictionary:
 	var out := {}
-	var lay := layout(look_at_ground, place_face())
+	var lay := layout(place_at(), place_face(), true)
 	for u: Unit in lay:
 		if u.gone: continue
-		var spot := u.cover_for(lay[u].at, lay[u].face)
+		var spot := u.cover_for(lay[u].at, lay[u].face, form_there(u))
 		out[u] = {at = spot.at, face = spot.face, cover = true} if not spot.is_empty() else {at = lay[u].at, face = lay[u].face, cover = false}
+		out[u].form = form_there(u)
+		out[u].size = u.size_in(out[u].form)
 	return out
 
 static func can_do(u: Unit, type: String) -> bool:
@@ -270,19 +333,22 @@ func cam_dir() -> Vector2:
 	return Vector2(-sin(yaw), -cos(yaw))
 
 ## Where each selected unit would stand if told to march to the point you look at.
-func layout(at: Vector2, f: Vector2) -> Dictionary:
+## marching: count with the formation they will have there, not the one they have now.
+func layout(at: Vector2, f: Vector2, marching := false) -> Dictionary:
 	var r := Vector2(-f.y, f.x)
 	var us := selected.duplicate()
 	us.sort_custom(func(a: Unit, b: Unit) -> bool: return a.anchor.dot(r) < b.anchor.dot(r))
 	var total := 0.0
+	var wide := {}
 	for u: Unit in us:
-		total += u.half_w * 2.0 + 7.0
+		wide[u] = u.size_in(form_there(u)).x if marching else u.half_w
+		total += wide[u] * 2.0 + 7.0
 	var x := -total * 0.5
 	var out := {}
 	for u: Unit in us:
-		x += u.half_w + 3.5
+		x += wide[u] + 3.5
 		out[u] = {at = (at + r * x).clamp(Vector2(-350, -300), Vector2(350, 300)), face = f}
-		x += u.half_w + 3.5
+		x += wide[u] + 3.5
 	return out
 
 func order(type: String, rider := false) -> void:
@@ -315,9 +381,13 @@ func order(type: String, rider := false) -> void:
 				return
 			for u: Unit in to: data[u] = {foe = t, at = Vector2.INF}
 		"goto":
-			data = layout(look_at_ground, place_face())
+			data = layout(place_at(), place_face(), true)
+			if place_form >= 0:
+				for u: Unit in data: if can_form(u, place_form): data[u].form = place_form
+			if drawn():
+				for u: Unit in data: data[u].drawn = true
 			var plan := place_plan()
-			for u: Unit in plan: sent[u] = {at = plan[u].at, face = plan[u].face, cover = plan[u].cover, t = battle.time, order = u.last_order_t}
+			for u: Unit in plan: sent[u] = plan[u].merged({t = battle.time, order = u.last_order_t})
 		"face":
 			for u in selected: data[u] = {face = cam_dir()}
 		"reserve":
@@ -393,7 +463,7 @@ func ground_note(spots: Dictionary, eyes: Array[Vector2], above := "") -> Dictio
 	var hidden := not eyes.is_empty()
 	for u: Unit in spots:
 		var c: Vector2 = spots[u].at
-		var r := Vector2(-spots[u].face.y, spots[u].face.x) * u.half_w * 0.85
+		var r: Vector2 = Vector2(-spots[u].face.y, spots[u].face.x) * (spots[u].size.x if spots[u].has("size") else u.half_w) * 0.85
 		var from: Vector2 = eyes[0] if above != "" and not eyes.is_empty() else u.anchor
 		rise += (Terrain.at(c.x, c.y) - Terrain.at(from.x, from.y)) / spots.size()
 		# both ends of the line count, or half of it would stick out
@@ -409,7 +479,7 @@ func place_note(plan: Dictionary) -> Dictionary:
 	var now := Time.get_ticks_msec()
 	if note.is_empty() or now - note_ms > 200:
 		note_ms = now
-		note = ground_note(plan, known_enemies(look_at_ground), " over the enemy")
+		note = ground_note(plan, known_enemies(place_at()), " over the enemy")
 	return note
 
 ## Several companies sent at one enemy also take on his neighbours, each the one in front of it.
@@ -474,6 +544,7 @@ func _process(scaled: float) -> void:
 		if not g.up() and not battle.frozen:
 			fly = (fly + g.wish * (45.0 if g.gallop else 22.0) * dt).clamp(Vector2(-350, -300), Vector2(350, 300))
 	var zoom := Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT) and battle.running
+	if dragging: zoom = drag_zoom   # the view stands still while you draw
 	fov = lerpf(fov, 16.0 if zoom else 68.0 + g.speed * 0.6, 1.0 - exp(-dt * 12.0))
 	cam.fov = fov
 	shake = maxf(0.0, shake - dt)
@@ -485,6 +556,12 @@ func _process(scaled: float) -> void:
 	var cp := focus + back
 	cp.y = maxf(cp.y, Terrain.at(cp.x, cp.z) + 0.8)
 	cam.position = cp + Vector3(randf() - 0.5, randf() - 0.5, 0) * shake
+	rise = lerpf(rise, 1.0 if drawn() and not zoom else 0.0, 1.0 - exp(-dt * 5.0))
+	if rise > 0.002:
+		# up and over, with the crosshair held on the spot, so that a far front is not just a thin line
+		cam.position.y += rise * minf(Vector2(cp.x, cp.z).distance_to(drag_at) * Config.DRAG_RISE, Config.DRAG_RISE_MAX)
+		var to := Terrain.v3(drag_at) - cam.position
+		b = Basis(Vector3.UP, lerp_angle(yaw, atan2(-to.x, -to.z), rise)) * Basis(Vector3.RIGHT, lerpf(b.get_euler().x, atan2(to.y, Vector2(to.x, to.z).length()), rise))
 	cam.basis = b
 	g.fig.visible = not zoom
 	var hit := Terrain.raycast(cam.position, -b.z)
@@ -550,9 +627,10 @@ func _draw_ghost() -> void:
 		var red := Color(1, 0.35, 0.25, 0.8)
 		if want == "goto":
 			var lay := place_plan()
-			for u: Unit in lay: _rect(lay[u].at - lay[u].face * u.half_d, lay[u].face, u.half_w, maxf(u.half_d, 1.0), Color(0.5, 1, 0.5, 0.9) if lay[u].cover else gold, _far(lay[u].at))
-			_mark(look_at_ground, gold)
-			for u in selected: _strip(u.anchor, lay[u].at if lay.has(u) else u.anchor, Color(1, 0.85, 0.35, 0.35), _far(look_at_ground) * 0.6)
+			for u: Unit in lay: _foot(lay[u], Color(0.5, 1, 0.5, 0.9) if lay[u].cover else gold)
+			_mark(place_at(), gold, 0.6 if dragging else 1.0)
+			_front(lay)
+			for u in selected: _strip(u.anchor, lay[u].at if lay.has(u) else u.anchor, Color(1, 0.85, 0.35, 0.35), _far(place_at()) * 0.6)
 		if foe and want in ["", "attack", "charge", "vcharge", "flank", "skirmish", "target"]:
 			_rect(fp.at - fp.face * foe.half_d, fp.face, foe.half_w + 1.0, foe.half_d + 1.5, red)
 		for u in selected:
@@ -560,7 +638,7 @@ func _draw_ghost() -> void:
 			if sent.has(u) and want != "goto":
 				var s: Dictionary = sent[u]
 				var pale := Color(0.5, 1, 0.5, 0.6) if s.cover else Color(1, 0.85, 0.35, 0.6)
-				_rect(s.at - s.face * u.half_d, s.face, u.half_w, maxf(u.half_d, 1.0), pale, _far(s.at))
+				_foot(s, pale)
 				_mark(s.at, pale, 0.6)
 			_rect(u.anchor - u.face * (u.half_d if u.form != Unit.Form.SQUARE else 0.0), u.face, u.half_w + 0.8, u.half_d + 1.2, Color(0.5, 0.9, 1, 0.6))
 			if foe and want in ["attack", "charge", "vcharge", "skirmish", "target"] and can_do(u, want):
@@ -606,6 +684,42 @@ func _forget_sent() -> void:
 		var s: Dictionary = sent[u]
 		var there: bool = u.state == Unit.St.HOLD and u.anchor.distance_to(s.at) < 3.0
 		if there or u.gone or battle.time - s.t > 120.0 or u.state in [Unit.St.ROUT, Unit.St.MELEE]: sent.erase(u)
+
+## The ground a unit will stand on. The place is the middle of its front, or of the whole square.
+func _foot(s: Dictionary, col: Color) -> void:
+	_rect(s.at - s.face * (0.0 if s.form == Unit.Form.SQUARE else s.size.y), s.face, s.size.x, maxf(s.size.y, 1.0), col, _far(s.at))
+
+## A big arrow from the middle of the front: which way they will face. While you draw, its point follows your hand.
+func _front(lay: Dictionary) -> void:
+	if lay.is_empty(): return
+	var c := Vector2.ZERO
+	var f := Vector2.ZERO
+	var safe := true
+	for u: Unit in lay:
+		var out: float = lay[u].size.y if lay[u].form == Unit.Form.SQUARE else 0.0
+		c += (lay[u].at + lay[u].face * out) / lay.size()
+		f += lay[u].face
+		safe = safe and lay[u].cover
+	if f.length() < 0.1: f = place_face()
+	f = f.normalized()
+	var w := _far(c)
+	var l := 7.0 + w * 14.0
+	if drawn(): l = maxf(l, drag_pull().length())
+	var col := Color(0.45, 1, 0.45, 0.95) if safe else Color(1, 0.8, 0.2, 0.95)
+	if not dragging: col.a = 0.6
+	var r := f.orthogonal()
+	var head := minf(2.0 + w * 4.0, l * 0.5)
+	var neck := c + f * (l - head)
+	_strip(c, neck, col, 0.25 + w * 0.9)
+	# the head in slices, so that it lies on the slope
+	for i in 6:
+		var a := i / 6.0
+		var b := (i + 1) / 6.0
+		var p := neck + f * head * a
+		var q := neck + f * head * b
+		var pw := r * head * 0.75 * (1.0 - a)
+		var qw := r * head * 0.75 * (1.0 - b)
+		_quad(Terrain.v3(p - pw, 0.2), Terrain.v3(p + pw, 0.2), Terrain.v3(q - qw, 0.2), Terrain.v3(q + qw, 0.2), col)
 
 func _strip(a: Vector2, b: Vector2, c: Color, thick := 0.12) -> void:
 	var n := maxi(1, int(a.distance_to(b) / 3.0))

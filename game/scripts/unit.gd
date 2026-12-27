@@ -100,6 +100,7 @@ var high_cd := 0.0
 var cover := 0.0           # how much of a fence the line has right in front of it, 0 to 1
 var cover_cd := 0.0
 var to_cover := false      # on his way to a fence
+var form_then := {}        # {at, form, drawn}: what you want when he gets there
 var salvo := 0             # volley and charge: 0 closing in, 1 waiting to fire, 2 firing
 var salvo_t := 0.0
 var drive := Vector2.ZERO  # current speed of the whole unit
@@ -339,6 +340,14 @@ func set_form(f: Form) -> void:
 		half_d = ranks * sy * 0.5
 	_assign()
 
+## Half the width and half the depth this unit has, or would have in another formation. Same sums as set_form.
+func size_in(f: Form) -> Vector2:
+	if f == form or kind == Kind.ART or n == 0: return Vector2(half_w, half_d)
+	if f == Form.SQUARE: return Vector2.ONE * (ceili(n / 12.0) * 0.36 + 1.6)
+	var deep := (2 if n < 45 else 3) if f == Form.LINE else (10 if kind == Kind.CAV else 15)
+	var sx := (1.4 if kind == Kind.CAV else 0.72) * (1.0 if f == Form.LINE else 1.1)
+	return Vector2(ceili(float(n) / deep) * sx, deep * (2.9 if kind == Kind.CAV else 0.95)) * 0.5
+
 ## Give every man the free place that is closest to his side of the unit.
 func _assign() -> void:
 	man_at.resize(off.size())
@@ -556,6 +565,7 @@ func _apply(o: Dictionary) -> void:
 		own_turn = false
 		to_cover = false
 		going_back = false
+		form_then = {}
 		cover_cd = 0.0
 		on_high = false
 		posted = not o.type in ["attack", "flank", "stand"]
@@ -573,11 +583,13 @@ func _apply(o: Dictionary) -> void:
 			if form == Form.SQUARE:
 				set_form(Form.LINE)
 			# a fence close to where he is told to stand is worth a few steps
-			var spot := cover_for(goal, goal_face)
+			var there: Form = o.get("form", form)
+			var spot := cover_for(goal, goal_face, there)
 			if not spot.is_empty():
 				goal = spot.at
 				goal_face = spot.face
 				to_cover = true
+			if o.has("form") or o.has("drawn"): form_then = {at = goal, form = there if o.has("form") else -1, drawn = o.has("drawn")}
 		"halt":
 			if not fighting:
 				state = St.HOLD
@@ -1009,11 +1021,21 @@ func _man_guns() -> void:
 	setup_t = 4.0
 
 ## The place behind a fence this unit would use if it were sent here, or nothing.
-func cover_for(at: Vector2, f: Vector2) -> Dictionary:
-	if kind != Kind.INF or form == Form.COLUMN:
+func cover_for(at: Vector2, f: Vector2, there := form) -> Dictionary:
+	if kind != Kind.INF or there in [Form.COLUMN, Form.SQUARE]:
 		return {}
-	var spot := Terrain.cover_spot(at, f, half_w, Config.COVER_REACH)
-	return spot if not spot.is_empty() and battle.room_at(self, spot.at, spot.face) else {}
+	var hw := size_in(there).x
+	var spot := Terrain.cover_spot(at, f, hw, Config.COVER_REACH)
+	return spot if not spot.is_empty() and battle.room_at(self, spot.at, spot.face, hw) else {}
+
+## He stands where you sent him: now the formation you asked for. A front you drew counts like a Face order.
+func _form_up() -> void:
+	if goal == form_then.at:
+		if form_then.drawn: facing_lock = battle.time + Config.FACING_LOCK
+		if form_then.form >= 0 and form != form_then.form and not at_guns():
+			set_form(form_then.form)
+			if form == Form.SQUARE: clear_t = -1e9   # an ordered square stands until cavalry has come and gone
+	form_then = {}
 
 ## An officer with an enemy in sight and a fence close by puts his men behind it.
 func _seek_cover(dt: float) -> void:
@@ -1674,6 +1696,7 @@ func _march(dt: float) -> void:
 				facing_lock = maxf(facing_lock, battle.time + 5.0)
 			own_turn = false
 			to_cover = false
+			if not form_then.is_empty(): _form_up()
 
 func _charge(dt: float) -> void:
 	charge_t += dt

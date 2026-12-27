@@ -75,7 +75,7 @@ func _ready():
 			print("INFO %s against a %s line from 70 m: won %d of 8, lost %d, enemy lost %d" % [t, w[0], won, lo / 8, el / 8])
 	# pointing and Esc
 	fresh(); u = b.units; var pl = b.player; b.generals[0].pos = Vector2(-42, 118); key(KEY_2); pl._start_placing(false); ok("time crawls while pointing", Engine.time_scale < 0.5); pl._process(0.02); pl.look_at_ground = Vector2(-42, 70)
-	var e = InputEventMouseButton.new(); e.button_index = 5; e.pressed = true; pl._unhandled_input(e); e.button_index = 1; pl._unhandled_input(e); run(2.5)
+	var e = InputEventMouseButton.new(); e.button_index = 5; e.pressed = true; pl._unhandled_input(e); e.button_index = 1; pl._unhandled_input(e); e.pressed = false; pl._unhandled_input(e); run(2.5)
 	ok("click sends them there, turned %d deg" % rad_to_deg(N.angle_to(u[1].goal_face)), not pl.placing and u[1].state == 1 and u[1].goal.distance_to(Vector2(-42, 70)) < 1.0 and absf(N.angle_to(u[1].goal_face) - PI / 12) < 0.02 and pl.sent.has(u[1]))
 	pl._start_placing(false); key(KEY_ESCAPE); ok("Esc 1 stops pointing", not pl.placing and pl.selected.size() == 1 and Engine.time_scale == 1.0); key(KEY_ESCAPE); ok("Esc 2 lets go of the unit", pl.selected.is_empty() and b.running); key(KEY_ESCAPE); ok("Esc 3 opens the menu", not b.running)
 	get_tree().quit()

@@ -12,6 +12,7 @@ const COLORS := {goto = [Color.WHITE, Color.ROYAL_BLUE], halt = [Color.RED, Colo
 	forward = [Color.ROYAL_BLUE, Color.GOLD], attack = [Color.RED, Color.GOLD], stand = [Color.RED, Color.WHITE], flank = [Color.RED, Color.WHITE], counter = [Color.SKY_BLUE, Color.RED], skirmish = [Color.GOLD, Color.RED], keep = [Color.GRAY, Color.WHITE], think = [Color.GRAY, Color.GOLD]}
 
 static func title(o: Dictionary) -> String:
+	if o.has("form"): return "%s, then %s" % [NAMES[o.type], NAMES[["line", "column", "square"][o.form]].to_lower()]
 	return "%s %d paces" % [NAMES[o.type], o.paces] if o.has("paces") else NAMES[o.type]
 
 var battle: Node
