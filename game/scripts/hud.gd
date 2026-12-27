@@ -3,21 +3,29 @@ class_name Hud extends Control
 
 const PAPER := Color(0.93, 0.87, 0.74)
 const INK := Color(0.07, 0.075, 0.08, 0.72)
-const KEYS := [["W A S D", "Ride, Shift to gallop"], ["Right mouse", "Spyglass"], ["Left mouse", "Sabre"], ["E", "Rally the men around you"], ["", ""],
-		["1 to 9", "Choose a unit, 0 for all infantry"], ["Tap Q", "Choose the unit you look at"], ["Hold Q", "Order wheel: push the mouse, let go"], ["Esc", "Let go of the chosen units, then menu"], ["", ""],
-		["Space", "Pause to think"], ["Tab", "Half speed"], ["M", "Move the signal post here"], ["F", "Manual drill, if you want it"]]
-const TIPS := ["Look at an enemy, hold Q and push up: Attack. That is most of it.",
-		"Your officers do the rest. They advance, line up, open fire,",
-		"cover their flanks, charge a wavering enemy and form square.",
+const KEYS := [["W A S D", "Ride, Shift to gallop"], ["Right mouse", "Spyglass"], ["Left mouse", "Sabre"], ["E", "Rally the men around you"],
+		["1 to 9", "Choose a unit, 0 for all infantry"], ["Tap Q", "Choose the unit you look at"], ["Hold Q", "Order wheel: push the mouse, let go"], ["Esc", "Let go of the chosen units, then menu"],
+		["Space", "Pause to think and give orders"], ["Tab", "Half speed"], ["N", "Map on or off"], ["M", "Move the signal post here"], ["F", "Manual drill, if you want it"]]
+const TIPS := ["Look at an enemy, hold Q and push up: Attack. Your officers do the rest.",
+		"Pause with Space as often as you like. Orders can be given meanwhile.",
 		"",
-		"Every order travels by flag: your flagman, the signal post, the unit.",
-		"Hills, distance and smoke can stop it. After a while a rider is sent.",
-		"Close to a unit you simply shout.",
+		"Orders travel by flag: your flagman, the signal post, the unit.",
+		"Hills, distance and smoke can stop them. Then a rider goes instead.",
 		"",
 		"Pin the enemy from the front, then send someone round his flank.",
+		"High ground shoots and fights better. Climbing and running tire men.",
+		"Hills and groves hide troops. A closed eye means: he can't see them.",
+		"A pale outline shows where a hidden enemy was last seen.",
 		"Muskets: deadly at 25 m, fair at 50 m, poor at 100 m.",
-		"A company near a fence takes cover behind it. Cannon balls break fences.",
+		"A company near a fence takes cover behind it.",
 		"You can be shot. Without you the officers act alone and lose heart."]
+const TacMap := preload("res://scripts/tac_map.gd")
+const ALARM := 150.0       # metres: the first enemy this close gets a warning
+const HIDDEN := Color(0.66, 0.9, 0.95)
+var map := TacMap.new()
+var map_on := true
+var alarm_at := -1.0       # when the warning was given
+var alarm_t := 0.0
 var battle: Battle
 var again_rect := Rect2()
 var end_t := 0.0            # seconds the end screen has been up
@@ -33,6 +41,7 @@ var start_rect := Rect2()
 func setup(b: Battle) -> void:
 	battle = b
 	font = ThemeDB.fallback_font
+	map.bake()
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 func log_line(t: String, c: Color) -> void:
@@ -55,8 +64,23 @@ func finish() -> void:
 
 func _process(dt: float) -> void:
 	hurt = maxf(0.0, hurt - dt)
+	if battle.running and alarm_at < 0.0: _watch_enemy(dt)
 	if battle.over and not battle.running: end_t += dt / maxf(Engine.time_scale, 0.01)
 	queue_redraw()
+
+## The moment the first enemy comes near, so that you still have time to give orders.
+func _watch_enemy(dt: float) -> void:
+	alarm_t -= dt
+	if alarm_t > 0.0 or battle.over:
+		return
+	alarm_t = 0.4
+	for e in battle.units:
+		if e.side != 1 or not e.active() or not battle.vision.sees(0, e): continue
+		for u in battle.units:
+			if u.side == 0 and u.active() and u.gap(e) < ALARM:
+				alarm_at = battle.time
+				battle.sfx.play("drum", battle.player.cam.position, 6.0, 0)
+				return
 
 func txt(p: Vector2, s: String, sz := 15, c := PAPER, al := HORIZONTAL_ALIGNMENT_LEFT, w := -1.0) -> void:
 	draw_string_outline(font, p, s, al, w, sz, 4, Color(0, 0, 0, 0.7 * c.a))
@@ -79,19 +103,17 @@ func _draw() -> void:
 	var net := battle.nets[0]
 	# crosshair, and whom you would attack
 	if not battle.player.selected.is_empty() and not battle.player.wheel and g.up():
-		var foe := battle.player.looked_enemy()
-		if foe: txt(Vector2(0, h * 0.5 - 22), "Enemy %s%s, %d m" % [foe.uname, " (%s)" % foe.what().to_lower() if foe.what() != "" else "", int(foe.anchor.distance_to(g.pos))], 14, Color(1, 0.6, 0.5), HORIZONTAL_ALIGNMENT_CENTER, w)
+		var foe := battle.player.looked_foe()
+		if foe:
+			var old := battle.player.ghost_of(foe)
+			var far := int((battle.player.believed(foe).at as Vector2).distance_to(g.pos))
+			txt(Vector2(0, h * 0.5 - 22), "Enemy %s%s, %s" % [foe.uname, " (%s)" % foe.what().to_lower() if foe.what() != "" else "", "%d m" % far if old.is_empty() else "out of sight, last seen %d m from you" % far], 15, Color(1, 0.72, 0.62) if old.is_empty() else Color(1, 0.86, 0.8), HORIZONTAL_ALIGNMENT_CENTER, w)
 	if not battle.player.wheel: draw_circle(Vector2(w, h) * 0.5, 2.0, Color(1, 1, 1, 0.8))
 	if battle.player.fov < 30.0:
 		var r := h * 0.47
 		draw_arc(Vector2(w, h) * 0.5, r + 700, 0, TAU, 96, Color(0, 0, 0, 0.95), 1400.0)
 	if battle.player.fov < 30.0:
 		txt(Vector2(0, h * 0.5 + 0.40 * h), "%d m" % int(battle.player.look_at_ground.distance_to(battle.generals[0].pos)), 18, PAPER, HORIZONTAL_ALIGNMENT_CENTER, w)
-	if battle.player.placing:
-		var pl := battle.player.place_plan()
-		var safe := pl.values().any(func(q: Dictionary) -> bool: return q.cover)
-		txt(Vector2(0, h * 0.5 + 46), "Left click: march here, %d m%s" % [int(battle.player.look_at_ground.distance_to(battle.player.selected[0].anchor)) if not battle.player.selected.is_empty() else 0, ", behind the fence" if safe else ""], 18, Color(0.6, 1, 0.6) if safe else Color(1, 0.85, 0.35), HORIZONTAL_ALIGNMENT_CENTER, w)
-		txt(Vector2(0, h * 0.5 + 68), "Mouse wheel turns their front. Esc cancels", 14, Color(PAPER, 0.85), HORIZONTAL_ALIGNMENT_CENTER, w)
 	if battle.frozen or battle.slow:
 		txt(Vector2(0, 62), "PAUSED" if battle.frozen else "HALF SPEED", 26, Color(1, 0.82, 0.3), HORIZONTAL_ALIGNMENT_CENTER, w)
 		txt(Vector2(0, 84), "Look around, use the spyglass, give orders. Space continues" if battle.frozen else "Tab for full speed, Space to pause", 15, Color(PAPER, 0.85), HORIZONTAL_ALIGNMENT_CENTER, w)
@@ -108,8 +130,12 @@ func _draw() -> void:
 		if a > 0.0:
 			txt(Vector2(22, y), l.t, 16, Color(l.c, a))
 			y += 22
+	_ghost_labels()
 	_tags()
+	if battle.player.placing: _placing(w, h)
+	if map_on: map.draw(self, Vector2(20, 200))
 	_cards(w, h)
+	if alarm_at >= 0.0 and battle.time - alarm_at < 8.0 and not battle.frozen: _alarm(w, 1.0 - clampf(battle.time - alarm_at - 7.0, 0.0, 1.0))
 	if not battle.player.selected.is_empty():
 		_menu(h)
 		if battle.player.wheel: _wheel(w, h)
@@ -131,6 +157,72 @@ func _draw() -> void:
 		var last := g.lives <= 0
 		txt(Vector2(0, h * 0.26), "You have fallen" if last else "You are down", 32, PAPER, HORIZONTAL_ALIGNMENT_CENTER, w)
 		txt(Vector2(0, h * 0.26 + 30), "Your officers fight on without you. W A S D moves the view" if last else "Your officers decide for themselves. Your second takes command in %d s" % ceili(g.down_t), 18, PAPER, HORIZONTAL_ALIGNMENT_CENTER, w)
+
+## What a click would do now, on a dark plate because it often lies on top of your own men.
+func _placing(w: float, h: float) -> void:
+	var p := battle.player
+	var pl := p.place_plan()
+	var safe := pl.values().any(func(q: Dictionary) -> bool: return q.cover)
+	var q := p.place_note(pl)
+	var y := h * 0.5 + 26.0
+	draw_rect(Rect2(w * 0.5 - 230, y, 460, 74), Color(INK, 0.8))
+	var far := int(p.look_at_ground.distance_to(p.selected[0].anchor)) if not p.selected.is_empty() else 0
+	txt(Vector2(0, y + 22), "Left click: march here, %d m%s" % [far, ", behind the fence" if safe else ""], 18, Color(0.6, 1, 0.6) if safe else Color(1, 0.85, 0.35), HORIZONTAL_ALIGNMENT_CENTER, w)
+	_ground(Vector2(w * 0.5, y + 44), q)
+	txt(Vector2(0, y + 65), "Mouse wheel turns their front. Esc cancels", 14, Color(PAPER, 0.85), HORIZONTAL_ALIGNMENT_CENTER, w)
+
+func _alarm(w: float, a: float) -> void:
+	var r := Rect2(w * 0.5 - 245, 100, 490, 64)
+	draw_rect(r, Color(0.20, 0.05, 0.03, 0.85 * a))
+	draw_rect(r, Color(1, 0.55, 0.3, a), false, 2.0)
+	txt(r.position + Vector2(0, 28), "The enemy is within %d metres" % int(ALARM), 22, Color(1, 0.86, 0.6, a), HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
+	txt(r.position + Vector2(0, 51), "Space pauses, Tab is half speed", 16, Color(PAPER, a), HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
+
+## One centred line about a place: high or low, seen or hidden. See Player.ground_note.
+func _ground(c: Vector2, q: Dictionary, sz := 16, plate := false) -> void:
+	if q.is_empty(): return
+	var bits := []
+	if q.rise >= 1.5: bits.append(["on high ground, +%d m%s" % [roundi(q.rise), q.above], Color(0.6, 1, 0.6)])
+	elif q.rise <= -1.5: bits.append(["low ground, %s" % ("%d m below the enemy" if q.above != "" else "-%d m") % roundi(-q.rise), Color(1, 0.68, 0.32)])
+	else: bits.append(["level ground", Color(PAPER, 0.9)])
+	if q.hide != "": bits.append([q.hide, HIDDEN])
+	var gap_ := 18.0
+	var all := -gap_
+	for t: Array in bits: all += font.get_string_size(t[0], HORIZONTAL_ALIGNMENT_LEFT, -1, sz).x + gap_
+	var x := c.x - all * 0.5
+	if plate: draw_rect(Rect2(x - 10, c.y - sz - 3, all + 20, sz + 11), INK)
+	for t: Array in bits:
+		txt(Vector2(x, c.y), t[0], sz, t[1])
+		x += font.get_string_size(t[0], HORIZONTAL_ALIGNMENT_LEFT, -1, sz).x + gap_
+
+## A closed eye: the enemy can't see them.
+func _eye(c: Vector2, r: float, col: Color) -> void:
+	for q: Array in [[Color(0, 0, 0, 0.75 * col.a), 4.0], [col, 1.8]]:
+		draw_arc(c - Vector2(0, r * 0.55), r, 0.35, PI - 0.35, 12, q[0], q[1], true)
+		for a: float in [0.75, PI * 0.5, PI - 0.75]:
+			var d := Vector2.from_angle(a)
+			draw_line(c - Vector2(0, r * 0.55) + d * r, c - Vector2(0, r * 0.55) + d * r * 1.5, q[0], q[1], true)
+
+## Who was seen where, and how long ago. Labels that would cover each other move up.
+func _ghost_labels() -> void:
+	var p := battle.player
+	var taken: Array[Rect2] = []
+	for u in battle.units:
+		if u.side != 1: continue
+		var g := p.ghost_of(u)
+		if g.is_empty(): continue
+		var at := Terrain.v3(g.at, 7.0)
+		if p.cam.is_position_behind(at): continue
+		var ago: float = battle.time - g.t
+		var s := "Enemy %s, seen %d s ago" % [u.uname, int(ago)]
+		var tw := font.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
+		var r := Rect2(p.cam.unproject_position(at) - Vector2(tw * 0.5, 22), Vector2(tw, 16))
+		for k in 10:
+			var hit := taken.filter(func(o: Rect2) -> bool: return o.intersects(r.grow_individual(8, 0, 8, 0)))
+			if hit.is_empty(): break
+			r.position.y = hit[0].position.y - 17.0
+		taken.append(r)
+		txt(r.position + Vector2(0, 13), s, 14, Color(1, 0.92, 0.88, 0.7 + 0.3 * (1.0 - ago / Player.GHOST_TIME)))
 
 func _strength(w: float) -> void:
 	var c := w * 0.5
@@ -163,6 +255,11 @@ func _tags() -> void:
 		var sel := u in battle.player.selected
 		draw_circle(s, 12, Color(1, 0.82, 0.3, 0.95) if sel else Color(0.1, 0.15, 0.3, 0.75))
 		draw_string(font, s + Vector2(-12, 5), str(u.key), HORIZONTAL_ALIGNMENT_CENTER, 24, 15, Color.BLACK if sel else PAPER)
+		if hidden(u): _eye(s + Vector2(23, 0), 8.0, HIDDEN)
+
+## Is this unit of yours out of the enemy's sight?
+func hidden(u: Unit) -> bool:
+	return battle.running and u.active() and not battle.vision.sees(1, u)
 
 func _cards(w: float, h: float) -> void:
 	card_rects.clear()
@@ -183,6 +280,9 @@ func _cards(w: float, h: float) -> void:
 			txt(Vector2(x + 8, y + 58), "All sent forward" if u.is_reserve and u.broke_count == 0 else "Gone from the field", 13, Color(0.7, 0.6, 0.55))
 		else:
 			txt(Vector2(x + 8, y + 56), "%d men" % u.seen_n, 16, Color(1, 1, 1, fade))
+			if hidden(u):
+				txt(Vector2(x, y + 35), "hidden", 12, Color(HIDDEN, fade), HORIZONTAL_ALIGNMENT_RIGHT, cw - 8)
+			if u.tired > 0.35: txt(Vector2(x, y + 56), "tired" if u.tired > 0.65 else "winded", 13, Color(1, 0.5, 0.35, fade) if u.tired > 0.65 else Color(1, 0.78, 0.4, fade), HORIZONTAL_ALIGNMENT_RIGHT, cw - 8)
 			draw_rect(Rect2(x + 8, y + 64, cw - 16, 6), Color(0, 0, 0, 0.6))
 			draw_rect(Rect2(x + 8, y + 64, (cw - 16) * u.seen_morale / 100.0, 6), Color(mood_col(u.seen_morale), fade))
 			if stale > 3.0:
@@ -251,7 +351,7 @@ func _wheel(w: float, h: float) -> void:
 	draw_circle(c, 74, Color(0.07, 0.075, 0.08, 0.85))
 	var who := ", ".join(p.selected.map(func(u: Unit) -> String: return str(u.key)))
 	txt(c + Vector2(-70, -8), "Units " + who if p.selected.size() > 1 else p.selected[0].uname, 14, Color(1, 0.82, 0.3), HORIZONTAL_ALIGNMENT_CENTER, 140)
-	var foe := p.looked_enemy()
+	var foe := p.looked_foe()
 	txt(c + Vector2(-70, 14), "against " + foe.uname if foe else "nearest enemy", 12, PAPER, HORIZONTAL_ALIGNMENT_CENTER, 140)
 	draw_line(c, c + p.wheel_v * 0.45, Color(1, 0.82, 0.3), 3.0, true)
 
@@ -313,6 +413,10 @@ func _deploy(w: float, h: float) -> void:
 	draw_rect(start_rect, Color(0.62, 0.45, 0.13) if over else Color(0.45, 0.32, 0.09))
 	draw_rect(start_rect, Color(1, 0.82, 0.3), false, 2)
 	txt(Vector2(start_rect.position.x, start_rect.position.y + 33), "Start battle (Enter)", 20, PAPER, HORIZONTAL_ALIGNMENT_CENTER, start_rect.size.x)
+	var spot := d.place_note()
+	if not spot.is_empty():
+		var sp := Terrain.v3(spot.at, 0.0)
+		if not battle.player.cam.is_position_behind(sp): _ground(battle.player.cam.unproject_position(sp) - Vector2(0, 34), spot, 15, true)
 	if d.note_t > 0.0:
 		txt(Vector2(0, h * 0.22), d.note, 20, Color(1, 0.6, 0.45, minf(1.0, d.note_t)), HORIZONTAL_ALIGNMENT_CENTER, w)
 	if d.banding:

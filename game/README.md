@@ -54,6 +54,26 @@ Every battle gets a new field: grass plains, hill country or farmland. Press N w
 - Officers put their men behind a fence or stone wall within 10 m when an enemy is in sight. A wall roughly halves
   the losses from musketry in front (`COVER`), rails help a little less. It does nothing against a flank attack.
 
+## High ground and tired men
+- Whoever stands higher shoots and fights better. The full advantage comes at `HIGH_GROUND` metres.
+- **Move here** tells you if the place is high or low, compared with the nearest enemy you know of (or with where the
+  unit stands now, if you know of none).
+- Running, climbing and fighting tire men, and rest helps. The unit's card says "winded" and then "tired".
+
+## Seeing and hiding
+- You only see enemies that your own men or you can see. Hills and groves hide them, and hide your men from the enemy too.
+- A closed eye beside a unit's number, and "hidden" on its card, mean that the enemy does not see it.
+- A pale outline on the ground shows where a hidden enemy was last seen, and how long ago. It fades after a minute and a
+  half. You can order Attack, Charge or Flank against it.
+- Pointing with **Move here** or dragging a unit before the battle tells you if the place is "in the trees" or
+  "out of the enemy's sight".
+- The first time an enemy comes within 150 m you get a warning and a drum roll. Space pauses, Tab is half speed.
+
+## The map
+Press N to show or hide it. Blue bars with numbers are your units, the short tick shows which way they face. Red bars are
+enemies you see, hollow red ones are where you last saw them. Gold outlines are places you have sent units to (green: behind a
+fence). The gold arrow is you, the small flag is the signal post. Dark green spots are groves, thin lines are contours.
+
 ## Cannon balls
 A ball that comes in low skips off the ground and flies on, up to twice (`BOUNCES`), slower each time, and is still deadly. If it hits the
 ground too steeply it digs in: over 9 degrees, or 5 on ploughed earth (`BOUNCE_ANGLE`). Slopes count, so a bank
@@ -101,6 +121,7 @@ Runs slowly in heavy smoke? Lower `SMOKE` in `scripts/config.gd`.
 | `scripts/loading.gd`, `art/splash.png` | Loading screen. Replace the picture to change it (16:9) |
 | `scripts/deploy.gd` | Placing the army before the battle |
 | `scripts/hud.gd` | Everything on screen |
+| `scripts/tac_map.gd` | The small map |
 | `scripts/sfx.gd`, `sounds/` | Sounds. Replace an .ogg with your own to change one |
 | `scripts/models.gd` | Loads the Blender models and picks the detail level |
 | `scripts/palettes.gd` | Uniform colours for every unit in every army |

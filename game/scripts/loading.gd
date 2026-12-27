@@ -8,6 +8,11 @@ const HINTS := ["Look at an enemy, hold Q and push up: Attack.",
 	"Muskets are deadly at 25 metres and nearly useless at 100.",
 	"A line behind a fence is hard to hit. Give it one to hold.",
 	"Smoke hides your flags. Mind the wind when you place the signal post.",
+	"High ground makes every shot and every charge count for more.",
+	"Tired men shoot and fight worse. Let them stand a while before the attack.",
+	"Hide a company behind a hill or in a grove, and strike when he has passed.",
+	"A closed eye beside a unit's number means that the enemy can't see it.",
+	"Space stops the clock. Your orders still go out when it starts again.",
 	"Ride close to steady your men, but not close to the enemy.",
 	"The enemy general commands by flag too. So does his signal post."]
 const GOLD := Color(1, 0.82, 0.3)
