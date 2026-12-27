@@ -108,6 +108,13 @@ var seen_n := 0
 var seen_morale := 80.0
 var seen_t := 0.0
 
+# --- sight
+var in_view := false         # the other army sees this unit right now, see Vision
+var fired_t := -99.0         # last shot, it gives the unit away
+var hunt_foe: Unit           # the enemy who slipped out of sight
+var hunt_at := Vector2.INF   # where to look for him
+var hunt_goal := Vector2.INF
+
 # --- the men (one entry per man)
 var n := 0
 var pos := PackedVector2Array()
@@ -585,8 +592,10 @@ func _apply(o: Dictionary) -> void:
 			var f: Unit = o.get("foe")
 			if f == null or not f.active():
 				f = battle.nearest_enemy(self, 400.0, o.get("at", anchor))
+				if f == null: f = battle.vision.nearest_known(side, o.get("at", anchor), 400.0)
 			if f == null or kind == Kind.ART:
 				plan = "hold"
+				if f == null: battle.say(side, "The %s sees no enemy to attack" % uname, self)
 				return
 			may_turn = true
 			hold_fire = false
@@ -701,7 +710,7 @@ func _pick_side(f: Unit) -> void:
 		# straight in front: take the side with fewer enemies
 		var l := 0
 		for u: Unit in battle.units:
-			if u.side == f.side and u != f and u.active() and u.anchor.distance_to(f.anchor) < 130.0:
+			if u.side == f.side and u != f and u.active() and battle.vision.sees(side, u) and u.anchor.distance_to(f.anchor) < 130.0:
 				l += 1 if (u.anchor - f.anchor).dot(f.right()) > 0.0 else -1
 		side_now = -float(l) if l != 0 else side_now
 	flank_side = 1.0 if side_now >= 0.0 else -1.0
@@ -887,7 +896,7 @@ func _crew(dt: float) -> void:
 	var near := 1e9
 	var who: Unit
 	for e: Unit in battle.units:
-		if e.side != side and e.active() and not e.at_guns():
+		if e.side != side and e.active() and not e.at_guns() and battle.vision.sees(side, e):
 			var d := gap(e) if not on_foot else minf(gap(e), maxf(0.0, e.anchor.distance_to(gun_anchor) - e.half_w * 0.5 - 10.0))
 			if d < near:
 				near = d
@@ -1021,7 +1030,12 @@ func _serve_guns() -> void:
 	lane_blocked = target != null and not battle.lane_clear(self, anchor, target.anchor)
 	if prefer == null:
 		return
-	if not prefer.active():
+	if not battle.vision.sees(side, prefer):
+		# wait a while for him to show himself again
+		if battle.time - float(battle.vision.last_seen(side, prefer).get("t", -99.0)) > Config.GUNS_WAIT:
+			battle.say(side, "The guns have lost sight of the %s and pick their own targets again" % prefer.uname, self)
+			prefer = null
+	elif not prefer.active():
 		battle.say(side, "The %s is finished. The guns pick their own targets again" % prefer.uname, self)
 		prefer = null
 	elif state == St.HOLD and gap(prefer) < Config.CANNON_RANGE and (prefer.anchor - anchor).normalized().dot(face) < 0.8:
@@ -1132,6 +1146,9 @@ func _flank(dt: float) -> void:
 		drive = Vector2.ZERO
 		_settle()
 		return
+	if not battle.vision.sees(side, foe):
+		if _hunt(foe): _ride_to(hunt_at, Config.CAV_TROT * 1.5, dt)
+		return
 	var rel := anchor - foe.anchor
 	var ahead := rel.dot(foe.face)
 	var out := rel.dot(foe.right()) * flank_side
@@ -1160,7 +1177,7 @@ func _guard(dt: float) -> void:
 	var ward: Unit
 	var best := 1e9
 	for e: Unit in battle.units:
-		if e.side == side or e.kind != Kind.CAV or not e.active():
+		if e.side == side or e.kind != Kind.CAV or not e.active() or not battle.vision.sees(side, e):
 			continue
 		for f: Unit in battle.units:
 			if f.side == side and f.kind != Kind.CAV and f.active() and not f.is_reserve:
@@ -1205,6 +1222,10 @@ func _skirmish(dt: float) -> void:
 		battle.say(side, "%s has had enough and pulls back" % uname, self)
 		foe = null
 		_apply({type = "back"})
+		return
+	if sk_phase != 3 and not battle.vision.sees(side, foe):
+		sk_phase = 0
+		if _hunt(foe): _ride_to(hunt_at, Config.CAV_TROT * 1.5, dt)
 		return
 	var g := gap(foe)
 	var to := (foe.anchor - anchor).normalized()
@@ -1288,6 +1309,9 @@ func _run_plan(dt: float) -> void:
 		goal = anchor
 		goal_face = face
 		battle.say(side, "%s halts the attack. His men have had enough" % officer, self)
+		return
+	if not battle.vision.sees(side, plan_foe):
+		_plan_hunt()
 		return
 	if plan == "vcharge":
 		_volley_charge(dt)
@@ -1381,6 +1405,11 @@ func _own_mind(dt: float) -> void:
 		return
 	mind_t = randf_range(4.0, 8.0) * (1.3 if personality == "cautious" else 1.0)
 	var e: Unit = battle.nearest_enemy(self, 350.0, anchor)
+	if e == null and kind == Kind.INF and not is_reserve and state == St.HOLD and personality != "cautious" and morale > 50.0 and randf() < 0.4:
+		_decided("marches his men forward to look for the enemy")
+		var to_them: Vector2 = (battle.vision.guess(side, anchor) - anchor).limit_length(60.0)
+		if to_them.length() > 20.0: _apply({type = "goto", at = anchor + to_them, face = to_them.normalized()})
+		return
 	if e == null or kind == Kind.ART:
 		return
 	var g := gap(e)
@@ -1426,6 +1455,46 @@ func _own_mind(dt: float) -> void:
 
 func _decided(what: String) -> void:
 	battle.say(side, "%s (%s) %s" % [officer, uname, what], self)
+
+## Where to look for an enemy who is out of sight: the place he was last seen, or else his army's side
+## of the field. False when the unit is there and finds nobody. It then stops and reports.
+func _hunt(f: Unit) -> bool:
+	var k: Dictionary = battle.vision.last_seen(side, f)
+	if f != hunt_foe:
+		hunt_foe = f
+		hunt_at = battle.vision.guess(side, anchor)
+		hunt_goal = Vector2.INF
+	if not k.is_empty(): hunt_at = k.at
+	var there := state == St.HOLD and hunt_goal != Vector2.INF and goal == hunt_goal
+	if not there and anchor.distance_to(hunt_at) > Config.SEARCH_NEAR:
+		return true
+	battle.say(side, "The %s reaches the place and finds no enemy there" % uname, self)
+	battle.vision.forget(side, f)
+	hunt_foe = null
+	foe = null
+	plan_foe = null
+	plan = "hold"
+	salvo = 0
+	drive = Vector2.ZERO
+	_settle()
+	return false
+
+## Infantry whose enemy has disappeared marches to where he was, unless someone else turns up on the way.
+func _plan_hunt() -> void:
+	salvo = 0
+	if target and gap(target) < Config.ATTACK_RANGE + 12.0:
+		if state == St.MOVE and not own_turn:
+			state = St.HOLD
+			goal = anchor
+			goal_face = face
+			first_volley = true
+		return
+	if not _hunt(plan_foe) or (state == St.MOVE and (plan_t > 0.0 or to_cover)):
+		return
+	plan_t = 2.5
+	var dir := (hunt_at - anchor).normalized()
+	_march_to(_lane(hunt_at, dir), dir)
+	hunt_goal = goal
 
 ## After a fight or a missed chance: back to guarding, or just stand.
 func _settle() -> void:
@@ -1512,6 +1581,11 @@ func _charge(dt: float) -> void:
 		_settle()
 		redress()
 		return
+	if not battle.vision.sees(side, foe):
+		disobey = 0.0
+		if _hunt(foe): _ride_to(hunt_at, Config.CAV_TROT * 1.3 if kind == Kind.CAV else Config.RUN * 0.7, dt)
+		else: redress()
+		return
 	var d := foe.anchor - anchor
 	var g := gap(foe)
 	var top := Config.CAV_CHARGE if kind == Kind.CAV else Config.RUN
@@ -1597,7 +1671,7 @@ func tick(dt: float) -> void:
 		walk = maxf(Config.CAV_TROT * 1.6, drive.length() * 1.1)
 	elif state == St.CHARGE and foe:
 		walk = fast
-		lead = (foe.anchor - anchor).normalized() * fast * 0.7
+		lead = (foe.anchor - anchor).normalized() * fast * 0.7 if battle.vision.sees(side, foe) else drive * 0.9
 	var routed := state == St.ROUT
 	var melee := state == St.MELEE and foe != null and not foe.gone
 	var home := Vector2(0, 1) if side == 0 else Vector2(0, -1)

@@ -327,7 +327,7 @@ func looked_enemy() -> Unit:
 	var bd := 0.09
 	var f := -cam.global_basis.z
 	for u in battle.units:
-		if u.side == 1 and u.active():
+		if u.side == 1 and u.active() and battle.vision.sees(0, u):
 			var to_u := Terrain.v3(u.anchor, 1.5) - cam.global_position
 			var a := f.angle_to(to_u) - atan(u.half_w * 0.6 / maxf(to_u.length(), 1.0))
 			if a < bd:
@@ -342,7 +342,7 @@ func _share_out(u: Unit, t: Unit, count: int) -> Unit:
 	var best := t
 	var bs := 1e9
 	for e in battle.units:
-		if e.side == 1 and e.active() and e.kind == Unit.Kind.INF and e.anchor.distance_to(t.anchor) < 60.0 * count:
+		if e.side == 1 and e.active() and battle.vision.sees(0, e) and e.kind == Unit.Kind.INF and e.anchor.distance_to(t.anchor) < 60.0 * count:
 			var s := absf((e.anchor - u.anchor).dot(u.right())) + e.anchor.distance_to(t.anchor) * 0.3
 			if s < bs:
 				bs = s
@@ -425,7 +425,7 @@ func _find_man() -> void:
 	var f := -cam.basis.z
 	var best := 0.9
 	for u in battle.units:
-		if u.gone or u.anchor.distance_to(battle.generals[0].pos) > (150.0 if fov < 30.0 else 50.0):
+		if u.gone or not battle.vision.sees(0, u) or u.anchor.distance_to(battle.generals[0].pos) > (150.0 if fov < 30.0 else 50.0):
 			continue
 		for i in u.n:
 			var p := Vector3(u.pos[i].x, 0, u.pos[i].y)

@@ -59,6 +59,24 @@ const GUNS_BACK_AT := 40.0     # they return to the guns when nobody is this nea
 # high ground
 const HIGH_GROUND := 6.0       # metres higher for the full advantage
 
+# sight
+const SIGHT := 420.0           # how far anyone can make out a unit in the open
+const SIGHT_EVERY := 0.4       # seconds for one look around the whole field
+const SIGHT_GRACE := 1.5       # seconds a unit stays seen after it slips out of view
+const SIGHT_CONTACT := 28.0    # this close nobody can hide
+const SIGHT_WOOD := 45.0       # a unit in a grove is seen from here...
+const SIGHT_FIRING := 200.0    # ...or from here once it fires or moves fast
+const SIGHT_FAST := 3.0        # metres per second that count as fast
+const SIGHT_WALL := 120.0      # men who crouch behind a stone wall are seen from here
+const SIGHT_FLASH := 5.0       # seconds a shot gives the shooter away
+const SIGHT_FLASHES := 100.0   # muzzle flashes show through the thickest smoke this far
+const SIGHT_SMOKE := 1.6       # how much smoke hides a unit
+const GUNS_WAIT := 20.0        # seconds the guns wait for a target you gave them to show itself again
+const EYE_FOOT := 2.0
+const EYE_MOUNTED := 2.8
+const MAN_HEIGHT := 1.6        # what must show above the hill
+const SEARCH_NEAR := 14.0      # hunters stop this close to where a lost enemy was last seen
+
 # fences
 const COVER := 0.55            # how much a stone wall lowers the chance to be hit from the front. Rails do 3/4 of it
 const COVER_REACH := 10.0      # officers use a fence this close
