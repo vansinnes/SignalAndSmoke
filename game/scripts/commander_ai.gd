@@ -271,7 +271,8 @@ func _command_line() -> bool:
 ## Has every company reached its place? The ones in front wait for the last.
 func _in_place(line: Array) -> bool:
 	for u: Unit in line:
-		if places.has(u) and u.state == Unit.St.MOVE and u.anchor.distance_to(places[u]) > 6.0:
+		# (one that stands still may have found a fence close by, or be left behind in square)
+		if places.has(u) and u.anchor.distance_to(places[u]) > (6.0 if u.state == Unit.St.MOVE else 20.0):
 			return false
 	# the ones who have not even read the order yet
 	return not battle.nets[side].msgs.any(func(m: Dictionary) -> bool: return m.type == "goto" and m.to.size() > 0 and m.to.keys().any(func(u: Unit) -> bool: return places.has(u)))
