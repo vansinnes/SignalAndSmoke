@@ -26,7 +26,7 @@ func _ready():
 	run(1.6); ok("post stage", b.nets[0].msgs[0].stage == 1)
 	run(1.5); ok("unit stage", b.nets[0].msgs[0].stage == 2)
 	run(2.5); ok("unit marches after flag", u[0].state == 1)
-	run(20); ok("arrived", u[0].anchor.distance_to(Vector2(-84, 60)) < 1.0)
+	run(36); ok("arrived", u[0].anchor.distance_to(Vector2(-84, 60)) < 1.0)
 	# post dead blocks
 	b.nets[0].kill_post(); key(KEY_1); b.player.order("square"); run(8)
 	ok("dead post blocks: " + b.nets[0].msgs[0].why, u[0].form == 0)

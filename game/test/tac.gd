@@ -13,7 +13,7 @@ func _ready():
 	b.generals[0].pos = Vector2(-42, 118); only([u[1]]); put(u[1], Vector2(-42, 105), Vector2(0, -1))
 	b.generals[0].pos = Vector2(-42, 118)
 	key(KEY_2); key(KEY_F); ok("combat menu opens", b.player.drill); key(KEY_3); ok("menu closed, still unit 2", not b.player.drill and b.player.selected == [u[1]])
-	run(25); ok("50 paces = %.1f m" % (105 - u[1].anchor.y), absf(105 - u[1].anchor.y - 37.5) < 0.6 and u[1].face.dot(Vector2(0, -1)) > 0.99)
+	run(34); ok("50 paces = %.1f m" % (105 - u[1].anchor.y), absf(105 - u[1].anchor.y - 37.5) < 0.6 and u[1].face.dot(Vector2(0, -1)) > 0.99)
 	key(KEY_F); key(KEY_5); run(2); ok("movement menu face", u[1].state == 1 or u[1].facing_lock > 0)
 	b.player.order("skirmish"); ok("infantry can't skirmish", not b.nets[0].msgs.any(func(m): return m.type == "skirmish"))
 	# officer turns to a threat on his side

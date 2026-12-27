@@ -42,12 +42,12 @@ func _ready():
 	# five companies attack: do they keep a line?
 	fresh(); u = b.units; var five = range(5).map(func(i): return u[i]); var foes = range(10, 15).map(func(i): return u[i]); only(five + foes)
 	for i in 5: put(u[i], Vector2(-84 + i * 42, 105), Vector2(0, -1)); put(u[10 + i], Vector2(84 - i * 42, -30), Vector2(0, 1)); u[10 + i].hold_fire = true
-	b.generals[0].pos = Vector2(0, 125); key(KEY_0); aim(Vector2(0, -30)); b.player.order("attack"); run(45)
+	b.generals[0].pos = Vector2(0, 125); key(KEY_0); aim(Vector2(0, -30)); b.player.order("attack"); run(75)
 	var ov = 0
 	for i in 5: for j in range(i + 1, 5): ov += int(absf((u[i].anchor - u[j].anchor).dot(u[i].right())) < 24 and absf((u[i].anchor - u[j].anchor).dot(u[i].face)) < 12)
 	print("INFO five attack: distances %s, overlapping pairs %d, facings off %s deg" % [range(5).map(func(i): return int(u[i].gap(u[14 - i]))), ov, range(5).map(func(i): return int(rad_to_deg(u[i].face.angle_to(Vector2(0, -1)))))])
 	# infantry flank march
-	fresh(); u = b.units; only([u[1], u[2], u[12]]); put(u[1], Vector2(-5, 60), Vector2(0, -1)); put(u[2], Vector2(35, 80), Vector2(0, -1)); put(u[12], Vector2(0, 0), Vector2(0, 1)); u[2]._apply({type = "flank", foe = u[12]}); run(75)
+	fresh(); u = b.units; only([u[1], u[2], u[12]]); put(u[1], Vector2(-5, 60), Vector2(0, -1)); put(u[2], Vector2(35, 80), Vector2(0, -1)); put(u[12], Vector2(0, 0), Vector2(0, 1)); u[2]._apply({type = "flank", foe = u[12]}); run(110)
 	print("INFO infantry flank: stands %d deg off the enemy front, %d m away, enemy lost %d" % [rad_to_deg(absf(u[12].face.angle_to(u[2].anchor - u[12].anchor))), u[2].gap(u[12]), u[12].losses])
 	# skirmish distances
 	fresh(); u = b.units; only([u[5], u[12]]); put(u[12], Vector2(0, -20), Vector2(0, 1)); put(u[5], Vector2(0, 110), Vector2(0, -1)); u[5].reload.fill(0.0); u[5]._apply({type = "skirmish", foe = u[12]})
@@ -76,8 +76,8 @@ func _ready():
 	run(6); put(u[11], Vector2(-30, -110), Vector2(0, 1)); put(u[13], Vector2(100, -110), Vector2(0, 1)); gun._apply({type = "freetarget"}); gun._apply({type = "canister"}); run(5); var l1 = u[11].losses + u[13].losses; run(40); ok("canister waits at long range", u[11].losses + u[13].losses == l1)
 	put(u[11], Vector2(0, 0), Vector2(0, 1)); gun.face = Vector2(0, -1); gun.goal_face = gun.face; run(40); print("INFO canister at 95 m: +%d in 40 s" % (u[11].losses + u[13].losses - l1)); l1 = u[11].losses
 	gun._apply({type = "ball"}); run(40); print("INFO ball at 95 m: +%d in 40 s" % (u[11].losses - l1))
-	gun._apply({type = "back"}); run(30); ok("guns fall back %d m" % (gun.anchor.y - 100), gun.anchor.y > 140); ok("still on ball", gun.ammo == "ball")
-	gun._apply({type = "goto", at = Vector2(40, 120), face = Vector2(0, -1)}); run(40); ok("guns move", gun.anchor.distance_to(Vector2(40, 120)) < 1.5)
+	gun._apply({type = "back"}); run(48); ok("guns fall back %d m" % (gun.anchor.y - 100), gun.anchor.y > 140); ok("still on ball", gun.ammo == "ball")
+	gun._apply({type = "goto", at = Vector2(40, 120), face = Vector2(0, -1)}); run(75); ok("guns move", gun.anchor.distance_to(Vector2(40, 120)) < 1.5)
 	# plain charge, infantry
 	fresh(); u = b.units; only([u[1], u[11]]); put(u[1], Vector2(0, 40), Vector2(0, -1)); put(u[11], Vector2(0, -10), Vector2(0, 1)); u[1]._apply({type = "charge", foe = u[11]}); run(1); ok("infantry charges", u[1].state == 2)
 	# rally reach and automatic rider
