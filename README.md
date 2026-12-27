@@ -15,6 +15,8 @@ A Napoleonic battle game where every order travels by flag. Made with Godot 4.8.
 ## Play
 Download `SignalAndSmoke.exe` from [Releases](../../releases) and run it. You need nothing else.
 
+See [what is new](CHANGELOG.md).
+
 ## Work on it
 1. Get the files: green **Code** button > **Download ZIP**, or GitHub Desktop.
 2. In Godot, choose **Import** and pick `game/project.godot`.
