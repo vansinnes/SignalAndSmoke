@@ -19,7 +19,7 @@ func step(dt: float) -> void:
 	_ride(g)
 	if think > 0.0 or battle.over or not g.up():
 		return
-	think = 1.6
+	think = Config.ENEMY_THINKS[Config.level] if side == 1 else 1.6
 	var net: SignalNet = battle.nets[side]
 	if net.msgs.size() > 3:
 		return

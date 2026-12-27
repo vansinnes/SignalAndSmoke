@@ -11,6 +11,10 @@ The main menu lets you pick your army, the enemy and the kind of field. Eight ar
 France 1807, Britain 1812, Austria 1809, Prussia 1813, Russia 1812, Spain 1808, Sweden 1813 and Bavaria 1809 for the
 German states (there was no Germany yet). They differ in uniforms, flags and names, not in strength.
 
+Difficulty: on Normal both armies are equal. On Easy the enemy shoots and loads a little worse, loses heart sooner and his
+general thinks slower. On Hard it is the other way round. The numbers are at the top of `scripts/config.gd`.
+When the battle is over you see what every unit on both sides lost and killed.
+
 ## Before the battle
 You place your army inside the gold box, seen from above. Drag units with the left button, or
 hold the right button and draw the line they should form. You and the signal post can be dragged too.
@@ -51,8 +55,8 @@ Every battle gets a new field: grass plains, hill country or farmland. Press N w
   the losses from musketry in front (`COVER`), rails help a little less. It does nothing against a flank attack.
 
 ## Cannon balls
-A ball that comes in low skips off the ground and flies on, up to five times, and kills all the way. If it hits the
-ground too steeply it digs in: over 13 degrees, or 7 on ploughed earth (`BOUNCE_ANGLE`). Slopes count, so a bank
+A ball that comes in low skips off the ground and flies on, up to twice (`BOUNCES`), slower each time, and is still deadly. If it hits the
+ground too steeply it digs in: over 9 degrees, or 5 on ploughed earth (`BOUNCE_ANGLE`). Slopes count, so a bank
 facing the guns stops balls.
 
 ## Guns under attack

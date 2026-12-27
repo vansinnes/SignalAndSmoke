@@ -19,6 +19,10 @@ const TIPS := ["Look at an enemy, hold Q and push up: Attack. That is most of it
 		"A company near a fence takes cover behind it. Cannon balls break fences.",
 		"You can be shot. Without you the officers act alone and lose heart."]
 var battle: Battle
+var again_rect := Rect2()
+var end_t := 0.0            # seconds the end screen has been up
+var report := []           # what each side did, filled in when the battle ends
+var flecks: Array[Vector4] = []
 var menu_rect := Rect2()   # the button back to the main menu
 var font: Font
 var lines: Array = []
@@ -43,9 +47,15 @@ func finish() -> void:
 	await get_tree().create_timer(3.0).timeout
 	battle.running = false
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	make_report()
+	end_t = 0.0
+	var ear := battle.player.cam.position
+	battle.sfx.play("drum", ear, 4.0, 0)
+	battle.sfx.play("cheer" if battle.winner == 0 else "moan", ear, 4.0, 0)
 
 func _process(dt: float) -> void:
 	hurt = maxf(0.0, hurt - dt)
+	if battle.over and not battle.running: end_t += dt / maxf(Engine.time_scale, 0.01)
 	queue_redraw()
 
 func txt(p: Vector2, s: String, sz := 15, c := PAPER, al := HORIZONTAL_ALIGNMENT_LEFT, w := -1.0) -> void:
@@ -283,7 +293,7 @@ func _deploy(w: float, h: float) -> void:
 	var d := battle.player.deploy
 	_wind(Vector2(w - 240, h - 210), d.yaw)
 	txt(Vector2(0, 44), "Place your army", 32, PAPER, HORIZONTAL_ALIGNMENT_CENTER, w)
-	txt(Vector2(0, 70), "%s against %s. %s. Press N for another field. Stay inside the gold box, the enemy deploys in the red one." % [Nations.of(0).title, Nations.of(1).title, Terrain.TITLES[Terrain.kind]], 16, Color(PAPER, 0.85), HORIZONTAL_ALIGNMENT_CENTER, w)
+	txt(Vector2(0, 70), "%s against %s, %s. %s. Press N for another field. Stay inside the gold box, the enemy deploys in the red one." % [Nations.of(0).title, Nations.of(1).title, Config.LEVELS[Config.level].to_lower(), Terrain.TITLES[Terrain.kind]], 16, Color(PAPER, 0.85), HORIZONTAL_ALIGNMENT_CENTER, w)
 	_tags()
 	for t: Array in [[battle.generals[0].pos, "You"], [battle.nets[0].post, "Signal post"]]:
 		var p := Terrain.v3(t[0], 9.0)
@@ -328,35 +338,192 @@ func _title(w: float, h: float) -> void:
 	txt(Vector2(x, y + 530), "Click to place your army" if battle.time == 0.0 else "Click or press Esc to continue", 26, Color(1, 0.82, 0.3))
 	_menu_button(Vector2(x + 780, y + 498))
 
+## Adds up the battle, unit by unit, for both armies.
+func make_report() -> void:
+	report = []
+	for s in 2:
+		var r := {rows = [], lost = 0, killed = 0, start = battle.start_men[s], best = -1, hero = "", hero_kills = 0, left = 0}
+		for u in battle.units:
+			if u.side != s:
+				continue
+			var end := "standing"
+			var men := u.n
+			if u.n == 0:
+				end = "joined others" if u.is_reserve and u.broke_count == 0 else "wiped out"
+			elif u.gone: end = "fled the field"
+			elif u.state == Unit.St.ROUT: end = "running"
+			if u.gone: men = 0
+			r.rows.append({name = u.uname, what = u.what() if u.what() != "" else "Reserves", lost = u.losses, killed = u.kills_total, men = men, end = end, start = u.start_n})
+			r.lost += u.losses
+			r.killed += u.kills_total
+			r.left += men
+			if u.kills_total > 0 and (r.best < 0 or u.kills_total > r.rows[r.best].killed): r.best = r.rows.size() - 1
+			for i in u.n:
+				if u.kills[i] > r.hero_kills:
+					r.hero_kills = u.kills[i]
+					r.hero = "%s, %s" % [Names.soldier(s, u.ident[i]), u.uname]
+		if battle.generals[s].kills > 0:
+			r.killed += battle.generals[s].kills
+			r.rows.append({name = "The general", what = "With his own sabre", lost = 3 - battle.generals[s].lives, killed = battle.generals[s].kills, men = 0, end = "", start = 0})
+		report.append(r)
+
+## How the day will be remembered.
+func verdict() -> Array:
+	var won := battle.winner == 0
+	var mine := float(report[0].lost) / maxf(report[0].start, 1)
+	var his := float(report[1].lost) / maxf(report[1].start, 1)
+	if won:
+		if mine < his * 0.55: return ["A glorious victory", "They will name a square after this day."]
+		if mine < his * 0.95: return ["Victory", "The field is yours. The bells will ring at home."]
+		return ["A costly victory", "One more like this and you will have no army left."]
+	if his > mine * 0.95: return ["Defeat with honour", "Your army broke, but they paid dearly for it."]
+	if his > mine * 0.6: return ["Defeat", "Your army has broken. Gather them and try again."]
+	return ["A crushing defeat", "Few will want to speak of this day."]
+
+func _count(v: int, from: float) -> String:
+	var k := clampf((end_t - from) / 1.1, 0.0, 1.0)
+	return str(int(round(v * (1.0 - pow(1.0 - k, 3.0)))))
+
 func _end_screen(w: float, h: float) -> void:
-	draw_rect(Rect2(0, 0, w, h), Color(0.03, 0.04, 0.05, 0.6))
-	var x := w * 0.5 - 330.0
-	var y := h * 0.5 - 240.0
-	txt(Vector2(x, y + 40), "The field is yours" if battle.winner == 0 else "Your army has broken", 50)
-	txt(Vector2(x, y + 80), "The battle lasted %d minutes and %d seconds" % [int(battle.time) / 60, int(battle.time) % 60], 18, Color(PAPER, 0.8))
-	y += 124
-	txt(Vector2(x, y), "Unit", 15, Color(1, 0.82, 0.3))
-	txt(Vector2(x + 220, y), "Standing", 15, Color(1, 0.82, 0.3))
-	txt(Vector2(x + 340, y), "Lost", 15, Color(1, 0.82, 0.3))
-	txt(Vector2(x + 440, y), "Enemies felled", 15, Color(1, 0.82, 0.3))
-	var hero := ""
-	var hk := 0
-	for u in battle.units:
-		if u.side != 0:
-			continue
-		y += 24
-		txt(Vector2(x, y), u.uname, 16)
-		txt(Vector2(x + 220, y), str(u.n if not u.gone else 0), 16)
-		txt(Vector2(x + 340, y), str(u.losses), 16)
-		txt(Vector2(x + 440, y), str(u.kills_total), 16)
-		for i in u.n:
-			if u.kills[i] > hk:
-				hk = u.kills[i]
-				hero = "%s of the %s, with %d enemies felled" % [Names.soldier(0, u.ident[i]), u.uname, hk]
-	if hero != "":
-		txt(Vector2(x, y + 44), "Bravest man standing: " + hero, 18)
-	txt(Vector2(x, y + 96), "Click to fight again", 26, Color(1, 0.82, 0.3))
-	_menu_button(Vector2(x + 400, y + 66))
+	if report.is_empty():
+		return
+	var won := battle.winner == 0
+	var gold := Color(1, 0.82, 0.3)
+	var glow := Color(0.95, 0.66, 0.2) if won else Color(0.55, 0.08, 0.06)
+	var a := clampf(end_t / 0.8, 0.0, 1.0)
+	draw_rect(Rect2(0, 0, w, h), Color(0.03, 0.035, 0.045, 0.72 * a))
+	# light from above for the winner, embers from below for the loser
+	for i in 26:
+		var k := i / 25.0
+		draw_rect(Rect2(0, (k * 330.0) if won else h - 330.0 + k * 330.0, w, 13.3), Color(glow, a * 0.20 * ((1.0 - k) if won else k)))
+	_flecks(w, h, won, a)
+	var mid := w * 0.5
+	var v := verdict()
+	var pop := 1.0 + 0.35 * pow(1.0 - clampf((end_t - 0.2) / 0.5, 0.0, 1.0), 3.0)
+	var ta := clampf((end_t - 0.2) / 0.4, 0.0, 1.0)
+	var size_ := int(60 * pop)
+	var tw := font.get_string_size(v[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 60).x
+	txt(Vector2(0, 86), v[0], size_, Color(1, 0.86, 0.45, ta) if won else Color(0.95, 0.6, 0.52, ta), HORIZONTAL_ALIGNMENT_CENTER, w)
+	for s: float in [-1.0, 1.0]: _laurel(Vector2(mid + s * (tw * 0.5 + 62.0), 62), s, Color(gold if won else Color(0.55, 0.5, 0.45), ta), clampf((end_t - 0.5) / 0.9, 0.0, 1.0))
+	txt(Vector2(0, 128), v[1], 19, Color(PAPER, 0.9 * ta), HORIZONTAL_ALIGNMENT_CENTER, w)
+	txt(Vector2(0, 152), "%s against %s   ·   %s   ·   %s   ·   %d min %02d s" % [Nations.of(0).title, Nations.of(1).title, Terrain.TITLES[Terrain.kind], Config.LEVELS[Config.level], int(battle.time) / 60, int(battle.time) % 60], 15, Color(PAPER, 0.6 * ta), HORIZONTAL_ALIGNMENT_CENTER, w)
+	_balance(Rect2(mid - 330, 168, 660, 16), clampf((end_t - 0.6) / 1.2, 0.0, 1.0))
+	for s in 2: _side_report(s, mid - 690.0 if s == 0 else mid + 20.0, 206.0, 670.0, won == (s == 0))
+	var y := h - 72.0
+	again_rect = _big_button(Vector2(mid - 240, y), "Fight again", true)
+	menu_rect = _big_button(Vector2(mid + 20, y), "Main menu", false)
+
+func _side_report(s: int, x: float, y: float, pw: float, winner: bool) -> void:
+	var r: Dictionary = report[s]
+	var gold := Color(1, 0.82, 0.3)
+	var a := clampf((end_t - 0.4) / 0.6, 0.0, 1.0)
+	var slide := (1.0 - a) * (1.0 - a) * 60.0 * (-1.0 if s == 0 else 1.0)
+	x += slide
+	var ph: float = 128.0 + r.rows.size() * 37.0 + 34.0
+	draw_rect(Rect2(x, y, pw, ph), Color(0.06, 0.065, 0.075, 0.86 * a))
+	draw_rect(Rect2(x, y, pw, 3), Color(gold if winner else Color(0.6, 0.2, 0.16), a))
+	draw_rect(Rect2(x, y, pw, ph), Color(gold, (0.55 if winner else 0.18) * a), false, 1.0)
+	_waving(Nations.flag(Nations.side[s]), Rect2(x + 16, y + 18, 108, 70), a)
+	txt(Vector2(x + 142, y + 44), Nations.of(s).title, 28, Color(PAPER, a))
+	txt(Vector2(x + 142, y + 68), ("Your army" if s == 0 else "The enemy") + (", victorious" if winner else ", broken"), 15, Color(gold if winner else Color(0.95, 0.55, 0.45), a))
+	for q: Array in [["Lost", r.lost, 330.0, Color(0.95, 0.55, 0.45)], ["Killed", r.killed, 445.0, gold], ["Still standing", r.left, 550.0, PAPER]]:
+		txt(Vector2(x + q[2], y + 50), _count(q[1], 0.7), 32, Color(q[3], a), HORIZONTAL_ALIGNMENT_CENTER, 110)
+		txt(Vector2(x + q[2], y + 71), q[0], 13, Color(PAPER, 0.65 * a), HORIZONTAL_ALIGNMENT_CENTER, 110)
+	y += 104
+	for q: Array in [["Unit", 16.0, 0, 200.0], ["Lost", 250.0, 2, 50.0], ["Killed", 480.0, 2, 50.0], ["Fate", 556.0, 0, 110.0]]:
+		txt(Vector2(x + q[1], y + 12), q[0], 13, Color(gold, 0.85 * a), q[2], q[3])
+	y += 20
+	var most := 1
+	for k: Dictionary in report[0].rows + report[1].rows: most = maxi(most, maxi(k.lost, k.killed))
+	for i in r.rows.size():
+		var k: Dictionary = r.rows[i]
+		var from: float = 0.9 + i * 0.09
+		var ra := clampf((end_t - from) / 0.35, 0.0, 1.0)
+		var grow := 1.0 - pow(1.0 - clampf((end_t - from) / 1.1, 0.0, 1.0), 3.0)
+		var ry: float = y + i * 37.0
+		var best: bool = i == r.best
+		draw_rect(Rect2(x + 6, ry, pw - 12, 34), Color(0.5, 0.37, 0.1, 0.38 * ra) if best else Color(1, 1, 1, (0.045 if i % 2 == 0 else 0.0) * ra))
+		if best: _star(Vector2(x + 222, ry + 17), 9.0, Color(gold, ra))
+		txt(Vector2(x + 16, ry + 16), k.name, 16, Color(PAPER, ra))
+		txt(Vector2(x + 16, ry + 30), k.what, 11, Color(gold, 0.7 * ra))
+		txt(Vector2(x + 250, ry + 23), _count(k.lost, from), 17, Color(1, 0.72, 0.64, ra), HORIZONTAL_ALIGNMENT_RIGHT, 50)
+		draw_rect(Rect2(x + 308, ry + 12, 72.0 * k.lost / most * grow, 10), Color(0.75, 0.24, 0.18, ra))
+		txt(Vector2(x + 480, ry + 23), _count(k.killed, from), 17, Color(1, 0.88, 0.55, ra), HORIZONTAL_ALIGNMENT_RIGHT, 50)
+		var kw: float = 90.0 * k.killed / most * grow
+		draw_rect(Rect2(x + 474 - kw, ry + 12, kw, 10), Color(0.85, 0.62, 0.18, ra))
+		var fate: String = ("%d men" % k.men) if k.end == "standing" else k.end
+		txt(Vector2(x + 556, ry + 22), fate, 14, Color(PAPER, 0.85 * ra) if k.end in ["standing", "joined others"] else Color(0.95, 0.6, 0.45, ra))
+	y += r.rows.size() * 37.0
+	if r.hero != "":
+		var ha := clampf((end_t - 2.3) / 0.5, 0.0, 1.0)
+		_star(Vector2(x + 24, y + 19), 8.0, Color(gold, ha))
+		txt(Vector2(x + 40, y + 24), "Bravest man standing: %s (%d kills)" % [r.hero, r.hero_kills], 15, Color(PAPER, ha))
+
+## Who bled more: a bar that settles where the losses balance.
+func _balance(r: Rect2, k: float) -> void:
+	var all := maxf(report[0].lost + report[1].lost, 1)
+	var share := lerpf(0.5, report[1].lost / all, 1.0 - pow(1.0 - k, 3.0))
+	draw_rect(r.grow(2), Color(0, 0, 0, 0.6 * k))
+	draw_rect(Rect2(r.position, Vector2(r.size.x * share, r.size.y)), Color(0.25, 0.4, 0.8, k))
+	draw_rect(Rect2(r.position + Vector2(r.size.x * share, 0), Vector2(r.size.x * (1.0 - share), r.size.y)), Color(0.75, 0.2, 0.2, k))
+	var at := r.position + Vector2(r.size.x * share, r.size.y * 0.5)
+	draw_circle(at, 13, Color(0.07, 0.075, 0.08, k))
+	draw_arc(at, 13, 0, TAU, 28, Color(1, 0.82, 0.3, k), 2.0, true)
+	for s: float in [-1.0, 1.0]: draw_line(at + Vector2(-6 * s, -6), at + Vector2(6 * s, 6), Color(PAPER, k), 2.0, true)
+
+func _waving(t: Texture2D, r: Rect2, a: float) -> void:
+	var n := 27
+	var ts := t.get_size()
+	for i in n:
+		var k := float(i) / n
+		var ph := k * 6.5 - end_t * 4.5
+		var lift := sin(ph) * 5.0 * k
+		var lit := 0.86 + 0.2 * cos(ph) * k
+		draw_texture_rect_region(t, Rect2(r.position + Vector2(r.size.x * k, lift), Vector2(r.size.x / n + 0.6, r.size.y)), Rect2(ts.x * k, 0, ts.x / n, ts.y), Color(lit, lit, lit, a))
+	draw_line(r.position + Vector2(-2, -8), r.position + Vector2(-2, r.size.y + 18), Color(0.55, 0.38, 0.2, a), 4.0, true)
+	draw_circle(r.position + Vector2(-2, -10), 5.0, Color(0.95, 0.75, 0.3, a))
+
+func _star(c: Vector2, r: float, col: Color) -> void:
+	var p := PackedVector2Array()
+	for i in 10: p.append(c + Vector2.from_angle(-PI * 0.5 + i * PI / 5.0) * (r if i % 2 == 0 else r * 0.42))
+	draw_colored_polygon(p, col)
+
+func _laurel(c: Vector2, s: float, col: Color, k: float) -> void:
+	for i in 8:
+		if i / 8.0 > k:
+			break
+		# leaves along an arc, growing from the foot
+		var t := i / 7.0
+		var ang := lerpf(1.25, -1.15, t)
+		var p := c + Vector2(cos(ang) * 30.0 * s, sin(ang) * 40.0)
+		var d := Vector2(-sin(ang) * -s, -cos(ang)).normalized()
+		for side: float in [-1.0, 1.0]:
+			var tip := p + d.rotated(side * 0.75) * (17.0 - 5.0 * t)
+			var m := (p + tip) * 0.5
+			var o := (tip - p).orthogonal() * 0.24
+			draw_colored_polygon(PackedVector2Array([p, m + o, tip, m - o]), Color(col, col.a * (0.95 if side > 0.0 else 0.75)))
+
+## Gold leaf drifting down on a victory, sparks rising from a lost field.
+func _flecks(w: float, h: float, won: bool, a: float) -> void:
+	if flecks.is_empty():
+		for i in 90: flecks.append(Vector4(randf(), randf(), randf_range(0.4, 1.0), randf() * TAU))
+	for q in flecks:
+		var y := fposmod(q.y + end_t * 0.045 * q.z * (1.0 if won else -1.0), 1.0)
+		var p := Vector2(fposmod(q.x + sin(end_t * 0.5 * q.z + q.w) * 0.02, 1.0) * w, y * h)
+		if won:
+			var turn := end_t * 2.5 * q.z + q.w
+			var e := Vector2.from_angle(q.w + end_t * 0.4) * 5.0 * q.z
+			var o := e.orthogonal() * 0.55 * cos(turn)
+			if absf(cos(turn)) > 0.08: draw_colored_polygon(PackedVector2Array([p - e, p + o, p + e, p - o]), Color(1, 0.8, 0.35, a * 0.55 * q.z))
+		else: draw_circle(p, 1.8 * q.z, Color(1, 0.45, 0.18, a * (0.35 + 0.3 * sin(end_t * 5.0 + q.w)) * y))
+
+func _big_button(p: Vector2, s: String, strong: bool) -> Rect2:
+	var r := Rect2(p, Vector2(220, 48))
+	var over := r.has_point(get_viewport().get_mouse_position())
+	draw_rect(r, Color(0.62, 0.45, 0.13) if over else (Color(0.45, 0.32, 0.09) if strong else Color(0.16, 0.14, 0.1, 0.95)))
+	draw_rect(r, Color(1, 0.82, 0.3), false, 2)
+	txt(p + Vector2(0, 32), s, 21, PAPER, HORIZONTAL_ALIGNMENT_CENTER, 220)
+	return r
 
 func _menu_button(p: Vector2) -> void:
 	menu_rect = Rect2(p, Vector2(220, 46))

@@ -397,7 +397,7 @@ func shoot(u: Unit, i: int, p: Vector2, dir: Vector2) -> void:
 	_shot_at_general(u, p, dir)
 	if t == null or t.gone or t.n == 0:
 		return
-	var c := Config.aim_chance(p.distance_to(t.anchor)) * u.skill[i]
+	var c := Config.aim_chance(p.distance_to(t.anchor)) * u.skill[i] * Config.skill(u.side)
 	if t.form == Unit.Form.COLUMN: c *= 1.3
 	elif t.form == Unit.Form.SQUARE: c *= 1.2
 	if t.kind == Unit.Kind.CAV: c *= 1.25 if t.pace() < 6.0 else Config.MOVING_TARGET
@@ -475,7 +475,7 @@ func pistol(u: Unit, i: int, p: Vector2, dir: Vector2) -> void:
 	var t := u.foe
 	if t == null or t.gone or t.n == 0:
 		return
-	var c := Config.PISTOL_HIT * u.skill[i] * clampf(1.6 - u.gap(t) / Config.PISTOL_RANGE * 0.6, 0.2, 1.4)
+	var c := Config.PISTOL_HIT * u.skill[i] * Config.skill(u.side) * clampf(1.6 - u.gap(t) / Config.PISTOL_RANGE * 0.6, 0.2, 1.4)
 	if t.form == Unit.Form.SQUARE: c *= 1.3
 	if randf() < c:
 		t.kill(randi() % t.n, p)
@@ -515,7 +515,7 @@ func fire_cannon(u: Unit, g: Dictionary) -> bool:
 	sfx.play("cannon", mz, 0.0, 0)
 	if u.aim_point == Vector2.INF and t and t.active() and (u.ammo == "canister" or (u.ammo == "auto" and l < Config.CANISTER_RANGE)):
 		for k in 24:
-			if t.n > 0 and randf() < Config.CANISTER_HITS * exp(-l / 70.0) * (1.0 - Config.COVER * t.cover if dir.dot(t.face) < -0.4 else 1.0):
+			if t.n > 0 and randf() < Config.CANISTER_HITS * Config.skill(u.side) * exp(-l / 70.0) * (1.0 - Config.COVER * t.cover if dir.dot(t.face) < -0.4 else 1.0):
 				t.kill(randi() % t.n, p, true)
 				u.kills_total += 1
 		var eg := generals[1 - u.side]
@@ -568,7 +568,7 @@ func _balls(dt: float) -> void:
 				sfx.play("dirt", c, 3.0)
 			else:
 				b.bounces += 1
-				if into > 0.0: b.v = (v + up * into) * (0.74 if soft else 0.84) + up * maxf(into * randf_range(0.5, 0.75), 2.2)
+				if into > 0.0: b.v = (v + up * into) * Config.BOUNCE_KEEPS * (0.8 if soft else 1.0) + up * clampf(into * randf_range(0.35, 0.55), 1.4, 5.0)
 				smoke.puff(c, Vector2(v.x, v.z) * 0.02, 0.9, 2, time)
 				smoke.puff(c + Vector3(v.x, 6.0, v.z) * 0.006, Vector2(v.x, v.z) * 0.02, 0.8, 2, time)
 				sfx.play("dirt", c)
@@ -583,7 +583,7 @@ func _balls(dt: float) -> void:
 					continue
 				var w := 1.0 if u.kind == Unit.Kind.CAV else 0.42
 				for j in range(u.n - 1, -1, -1):
-					if j < u.n and b.hits < Config.BALL_MAX_HITS and Geometry2D.get_closest_point_to_segment(u.pos[j], a2, c2).distance_to(u.pos[j]) < w:
+					if j < u.n and b.hits < Config.BALL_MAX_HITS - b.bounces and Geometry2D.get_closest_point_to_segment(u.pos[j], a2, c2).distance_to(u.pos[j]) < w:
 						u.kill(j, a2, true)
 						b.u.kills_total += 1
 						b.hits += 1
@@ -596,7 +596,7 @@ func _balls(dt: float) -> void:
 				g.hurt(80.0)
 		b.p = c
 		b.node.position = c
-		if b.dug or Vector2(b.v.x, b.v.z).length() < 32.0 or b.hits >= Config.BALL_MAX_HITS or absf(c.x) > 420.0 or absf(c.z) > 420.0:
+		if b.dug or Vector2(b.v.x, b.v.z).length() < 32.0 or b.hits >= Config.BALL_MAX_HITS - b.bounces or absf(c.x) > 420.0 or absf(c.z) > 420.0:
 			b.node.queue_free()
 			balls.remove_at(i)
 

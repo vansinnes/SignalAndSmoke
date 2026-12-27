@@ -126,6 +126,7 @@ func press(k: String) -> void:
 		get_tree().change_scene_to_file("res://main.tscn")
 	elif k == "help": help = true
 	elif k == "quit": get_tree().quit()
+	elif k.begins_with("level_"): Config.level = int(k[6])
 	elif k.begins_with("field_"): Nations.field = k.substr(6)
 	elif k.begins_with("nat"):
 		var s := int(k[3])
@@ -185,6 +186,11 @@ func _draw_ui() -> void:
 	var opts := [["", "Any field"], ["plains", "Grass plains"], ["hills", "Hill country"], ["farmland", "Farmland"]]
 	for i in opts.size():
 		_button("field_" + opts[i][0], Rect2(mid - 318 + i * 161, v.y - 132, 153, 38), opts[i][1], 16, Nations.field == opts[i][0])
+	var lx := v.x - 300.0
+	txt(Vector2(lx, 646), "Difficulty", 22, GOLD)
+	for i in 3: _button("level_%d" % i, Rect2(lx + i * 88, 660, 84, 40), Config.LEVELS[i], 16, Config.level == i)
+	txt(Vector2(lx, 724), ["The enemy shoots worse, loses", "An even fight between two", "The enemy shoots better, holds"][Config.level], 14, Color(PAPER, 0.8))
+	txt(Vector2(lx, 743), ["heart sooner and thinks slower", "equal armies", "longer and thinks faster"][Config.level], 14, Color(PAPER, 0.8))
 	_button("go", Rect2(mid - 160, v.y - 80, 320, 54), "Forming the lines" if going else "To battle", 26, false, true)
 	_button("help", Rect2(mid + 176, v.y - 74, 142, 42), "How to play", 16)
 	_button("quit", Rect2(mid - 318, v.y - 74, 142, 42), "Quit", 16)

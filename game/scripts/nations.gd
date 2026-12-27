@@ -46,6 +46,7 @@ static func remember() -> void:
 	c.set_value("battle", "you", side[0])
 	c.set_value("battle", "enemy", side[1])
 	c.set_value("battle", "field", field)
+	c.set_value("battle", "level", Config.level)
 	c.save(FILE)
 
 static func recall() -> void:
@@ -56,4 +57,5 @@ static func recall() -> void:
 	var b: String = str(c.get_value("battle", "enemy", side[1]))
 	var f: String = str(c.get_value("battle", "field", ""))
 	if a in ORDER and b in ORDER and a != b: side = [a, b]
+	Config.level = clampi(int(c.get_value("battle", "level", 1)), 0, 2)
 	if f == "" or f in Terrain.KINDS: field = f

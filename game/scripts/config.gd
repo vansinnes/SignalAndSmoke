@@ -1,4 +1,15 @@
 class_name Config
+# difficulty: 0 easy, 1 normal, 2 hard. Each row is [easy, normal, hard]
+static var level := 1
+const LEVELS := ["Easy", "Normal", "Hard"]
+const ENEMY_SKILL := [0.87, 1.0, 1.10]      # how often his shots and blows hit
+const ENEMY_LOADING := [0.94, 1.0, 1.06]    # how fast he reloads
+const ENEMY_FEAR := [1.10, 1.0, 0.93]       # how hard losses hit his morale
+const YOUR_FEAR := [0.93, 1.0, 1.05]        # and yours
+const ENEMY_THINKS := [2.8, 1.6, 1.1]       # seconds between the enemy general's decisions
+static func skill(side: int) -> float: return ENEMY_SKILL[level] if side == 1 else 1.0
+static func loading(side: int) -> float: return ENEMY_LOADING[level] if side == 1 else 1.0
+static func fear(side: int) -> float: return ENEMY_FEAR[level] if side == 1 else YOUR_FEAR[level]
 ## All the balance numbers in one place. Change them and press Play.
 
 const MEN_PER_UNIT := 120     # infantry, 140 at most
@@ -38,9 +49,10 @@ const CANNON_RELOAD := 17.0
 const BALL_MAX_HITS := 4
 const CANISTER_HITS := 0.24     # chance per pellet, 24 pellets
 const BALL_SPEED := 125.0
-const BOUNCES := 5              # how many times a ball can skip off the ground
-const BOUNCE_ANGLE := 13.0     # degrees. Steeper than this against the ground and it digs in
-const BOUNCE_ANGLE_SOFT := 7.0 # the same on ploughed earth
+const BOUNCES := 2              # how many times a ball can skip off the ground
+const BOUNCE_ANGLE := 9.0     # degrees. Steeper than this against the ground and it digs in
+const BOUNCE_KEEPS := 0.68     # share of its speed a ball keeps each time
+const BOUNCE_ANGLE_SOFT := 5.0 # the same on ploughed earth
 const GUNS_LOST_AT := 25.0     # an enemy this close and the gunners take up muskets
 const GUNS_BACK_AT := 40.0     # they return to the guns when nobody is this near
 

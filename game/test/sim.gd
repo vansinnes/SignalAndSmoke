@@ -14,6 +14,7 @@ func _ready():
 	if args[0] == "ai":
 		var a = CommanderAI.new(); a.side = 0; a.battle = b; b.ais.append(a)
 	b.running = true
+	Config.level = int(OS.get_environment("LEVEL")) if OS.get_environment("LEVEL") != "" else 1
 	t0 = Time.get_ticks_usec()
 	var steps = 0
 	var next = 30.0

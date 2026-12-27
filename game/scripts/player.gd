@@ -94,6 +94,8 @@ func _unhandled_input(e: InputEvent) -> void:
 				if battle.hud.menu_rect.has_point(e.position):
 					Engine.time_scale = 1.0
 					get_tree().change_scene_to_file("res://menu.tscn")
+				elif battle.over and not battle.hud.again_rect.has_point(e.position):
+					battle.hud.end_t = maxf(battle.hud.end_t, 9.0)   # a click hurries the counting
 				elif battle.over:
 					Engine.time_scale = 1.0
 					Terrain.want = Nations.field

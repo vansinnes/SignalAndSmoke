@@ -387,7 +387,7 @@ func kill(i: int, from: Vector2, cannon := false, by_general := false) -> void:
 		drain *= Config.CANNON_MULT
 	if battle.general_near(self):
 		drain *= 0.65
-	morale -= drain
+	morale -= drain * Config.fear(side)
 	if officer_down <= 0.0 and randf() < 0.012:
 		officer_down = 12.0
 		morale -= 7.0
@@ -1607,7 +1607,7 @@ func tick(dt: float) -> void:
 	var still := state == St.HOLD and form_t > 1.5
 	var foot := kind == Kind.INF or on_foot
 	var can_shoot := still and foot and (target != null or at_general)
-	var rate := dt * (1.0 if morale > Config.SHAKEN else 0.72)
+	var rate := dt * Config.loading(side) * (1.0 if morale > Config.SHAKEN else 0.72)
 	var auto := can_shoot and not hold_fire and plan != "vcharge"
 	var duck := cover > 0.4 and still and (target != null or watch != null)
 	# steady men fire by ranks; shaken men stop listening and fire when they can
@@ -1858,7 +1858,7 @@ func _blow(i: int, o: int) -> float:
 		c = 0.22 if form == Form.SQUARE else 0.08
 	if foe.at_guns(): c = 0.4
 	if morale < Config.WAVERING: c *= 0.7
-	return c
+	return c * Config.skill(side)
 
 # ---------------------------------------------------------------- cannons
 
@@ -1883,7 +1883,7 @@ func _guns(dt: float) -> void:
 			if gf.dot(face) < 0.5: gf = face
 		g.face = (g.face as Vector2).lerp(gf, 0.08).normalized()
 		if i < crewed and state != St.ROUT and not on_foot:
-			g.reload -= dt * (1.0 if morale > Config.SHAKEN else 0.75) * clampf(n / float(guns.size() * 4), 0.4, 1.0)
+			g.reload -= dt * Config.loading(side) * (1.0 if morale > Config.SHAKEN else 0.75) * clampf(n / float(guns.size() * 4), 0.4, 1.0)
 		if g.reload <= 0.0 and state == St.HOLD and setup_t <= 0.0 and i < crewed and not hold_fire and not on_foot:
 			if aim_point != Vector2.INF or (target and target.active()):
 				if gf.dot((aim_at() - g.pos).normalized()) > 0.9 and battle.fire_cannon(self, g):

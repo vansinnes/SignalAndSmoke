@@ -8,6 +8,8 @@ A Napoleonic battle game where every order travels by flag. Made with Godot 4.8.
 
 ![A farmland battlefield](docs/farmland.jpg)
 
+![The end of a battle](docs/end_screen.jpg)
+
 ![The order wheel](docs/order_wheel.jpg)
 
 ## Play
