@@ -36,6 +36,7 @@ mouse towards an order and let go. Time crawls while the wheel is open.
 | Volley and charge | Infantry: close in at the quick step to 26 m, fire both front ranks at once, then the bayonet |
 | Flank | Go round his side. Infantry fires into it, cavalry charges it |
 | Skirmish | Cavalry fires pistols at 50 m, rides out to 150 m, lines up, reloads, repeats |
+| Skirmish (light infantry) | Open order, fire at will from 115 m, run back when enemy infantry comes within 92 m, shoot again |
 | Counter-flank | Cavalry hunts enemy cavalry, infantry squares at once when cavalry comes |
 | Fall back, Hold position, Move here, Call reserves | As they say |
 | Battery: Free targets | The gunners choose target and shot themselves. They always start like this |

@@ -38,6 +38,7 @@ var goal := Vector2.ZERO
 var goal_face := Vector2(0, -1)
 var state := St.HOLD
 var form := Form.LINE
+var open := false          # skirmishers in open order
 var form_t := 99.0
 var morale := 80.0
 var start_n := 0
@@ -325,6 +326,18 @@ func what() -> String:
 		"gunner": return "Field guns"
 	return ""
 
+## Light infantry on foot: fewer men, longer reach, and they can skirmish.
+func skirmisher() -> bool:
+	return look == "light"
+
+## All musket distances are multiplied by this.
+func reach() -> float:
+	return Config.LIGHT_REACH if skirmisher() else 1.0
+
+## Where an attack halts and opens fire.
+func stand_off() -> float:
+	return Config.LIGHT_STAND if plan == "skirmish" else Config.ATTACK_RANGE * reach()
+
 func mood() -> String:
 	if state == St.ROUT: return "ROUTING"
 	if morale < Config.WAVERING: return "Wavering"
@@ -370,13 +383,18 @@ func set_form(f: Form) -> void:
 		var sy := 2.9 if kind == Kind.CAV else 0.95
 		if f == Form.LINE:
 			ranks = 3
-			if n < 45: ranks = 2
+			if n < 45 or open: ranks = 2
+			if open:
+				sx = Config.OPEN_FILE
+				sy = Config.OPEN_RANK
 		else:
 			ranks = 10 if kind == Kind.CAV else 15
 			sx *= 1.1
 		var files := ceili(float(n) / ranks)
 		for i in n:
-			off.append(Vector2((i / ranks - (files - 1) * 0.5) * sx, (i % ranks) * sy))
+			off.append(Vector2((i / ranks - (files - 1) * 0.5 + (0.5 * (i % ranks) if open and f == Form.LINE else 0.0)) * sx, (i % ranks) * sy))
+			# nobody dresses the ranks in open order: each man picks his own spot
+			if open and f == Form.LINE: off[i] += Vector2(fposmod(sin(i * 12.99) * 437.5, 1.0) - 0.5, (fposmod(sin(i * 78.23) * 437.5, 1.0) - 0.3) * 2.2)
 			odir.append(fwd)
 		half_w = files * sx * 0.5
 		half_d = ranks * sy * 0.5
@@ -386,6 +404,7 @@ func set_form(f: Form) -> void:
 func size_in(f: Form) -> Vector2:
 	if f == form or kind == Kind.ART or n == 0: return Vector2(half_w, half_d)
 	if f == Form.SQUARE: return Vector2.ONE * (ceili(n / 12.0) * 0.36 + 1.6)
+	if f == Form.LINE and open: return Vector2(ceili(n / 2.0) * Config.OPEN_FILE, 2 * Config.OPEN_RANK) * 0.5
 	var deep := (2 if n < 45 else 3) if f == Form.LINE else (10 if kind == Kind.CAV else 15)
 	var sx := (1.4 if kind == Kind.CAV else 0.72) * (1.0 if f == Form.LINE else 1.1)
 	return Vector2(ceili(float(n) / deep) * sx, deep * (2.9 if kind == Kind.CAV else 0.95)) * 0.5
@@ -508,7 +527,7 @@ func _remove(i: int) -> void:
 
 ## Reserves: men leave this unit and run to fill the gaps in another.
 func send_men_to(t: Unit) -> int:
-	var k := mini(Config.MEN_PER_UNIT - t.n, n)
+	var k := mini(t.start_n - t.n, n)
 	if k <= 0 or not t.active():
 		return 0
 	if not t.is_reserve:
@@ -608,6 +627,7 @@ func _apply(o: Dictionary) -> void:
 		return
 	var fighting := state == St.MELEE
 	if o.type in ["attack", "flank", "stand", "vcharge"]: plan = {attack = "attack", flank = "flank", stand = "hold", vcharge = "vcharge"}[o.type]
+	elif o.type == "skirmish" and kind == Kind.INF: plan = "skirmish" if skirmisher() else "hold"
 	elif not o.type in SIDE_ORDERS:
 		plan = "hold" if o.type in ["goto", "halt", "back", "charge"] else ""
 	if not o.type in SIDE_ORDERS:
@@ -618,6 +638,7 @@ func _apply(o: Dictionary) -> void:
 		form_then = {}
 		cover_cd = 0.0
 		on_high = false
+		if o.type != "skirmish": _open_order(false)
 		posted = not o.type in ["attack", "flank", "stand"]
 		salvo = 0
 		if kind == Kind.CAV or o.type in ["line", "column", "square"]:
@@ -712,13 +733,28 @@ func _apply(o: Dictionary) -> void:
 				foe = null
 				state = St.GUARD
 		"skirmish":
-			if kind != Kind.CAV or fighting:
+			if fighting or not (kind == Kind.CAV or skirmisher()):
 				return
 			var f: Unit = o.get("foe")
 			if f == null or not f.active():
 				f = battle.nearest_enemy(self, 400.0, o.get("at", anchor))
-			if f:
+				if f == null and kind == Kind.INF: f = battle.vision.nearest_known(side, o.get("at", anchor), 400.0)
+			if f and kind == Kind.CAV:
 				begin_skirmish(f)
+			elif kind == Kind.INF:
+				if f == null:
+					plan = "hold"
+					battle.say(side, "The %s sees no enemy to skirmish with" % uname, self)
+					return
+				may_turn = true
+				hold_fire = false
+				foe = null
+				plan_foe = f
+				plan_t = 0.0
+				if form == Form.COLUMN or form == Form.SQUARE: set_form(Form.LINE)
+				if state != St.MOVE: goal = anchor
+				state = St.HOLD if state != St.MOVE else state
+				_run_plan(0.0)
 		"keep":
 			may_turn = false
 		"think":
@@ -769,6 +805,15 @@ func _apply(o: Dictionary) -> void:
 			target = battle.pick_target(self)   # no last salvo at the old one
 			if prefer and gap(prefer) > Config.CANNON_RANGE:
 				battle.say(side, "The %s is out of range. The guns wait for it" % prefer.uname, self)
+
+## Skirmishers spread out, two and two, and close up again for everything else.
+func _open_order(yes: bool) -> void:
+	if open == yes:
+		return
+	open = yes
+	if form == Form.LINE and state != St.MELEE:
+		form_t = 0.0
+		set_form(Form.LINE)
 
 func begin_charge(f: Unit) -> void:
 	if kind != Kind.CAV and form == Form.SQUARE:
@@ -1228,7 +1273,7 @@ func _look_around(dt: float) -> void:
 	watch = a.who
 	# shooting it out with someone: such a line can't dance about
 	var pinned := target != null and (under_fire < 6.0 or gap(target) < 72.0)
-	if kind == Kind.INF and (guard or not pinned or form == Form.SQUARE):
+	if kind == Kind.INF and (guard or open or not pinned or form == Form.SQUARE):
 		_guard_square(dt)
 	if watch == null or state != St.HOLD or prefer != null or form == Form.SQUARE or officer_down > 0.0 or a.score < 12.0:
 		notice = 0.0
@@ -1475,12 +1520,13 @@ func _loaded() -> float:
 
 ## Infantry carrying out "attack" or "flank": the captain works out the details himself.
 func _run_plan(dt: float) -> void:
+	if open and plan != "skirmish" and state == St.HOLD: _open_order(false)
 	if kind != Kind.INF or plan == "hold" or plan == "" or state in [St.MELEE, St.CHARGE, St.ROUT] or form == Form.SQUARE or officer_down > 0.0 or reel > 0.0:
 		return
 	plan_t -= dt
 	if plan_foe == null or not plan_foe.active():
 		plan_foe = battle.nearest_enemy(self, 230.0, anchor) if plan != "vcharge" else null
-		plan = "attack"
+		if plan != "skirmish": plan = "attack"
 		if plan_foe == null:
 			plan = "hold"
 			battle.say(side, "The %s sees no enemy left to attack" % uname, self)
@@ -1492,6 +1538,9 @@ func _run_plan(dt: float) -> void:
 		goal_face = face
 		battle.say(side, "%s halts the attack. His men have had enough" % officer, self)
 		return
+	if plan == "skirmish" and not battle.vision.sees(side, plan_foe):
+		var other: Unit = battle.nearest_enemy(self, 200.0, anchor)
+		if other: plan_foe = other
 	if not battle.vision.sees(side, plan_foe):
 		_plan_hunt()
 		return
@@ -1499,6 +1548,9 @@ func _run_plan(dt: float) -> void:
 		_volley_charge(dt)
 		return
 	if to_cover and state == St.MOVE:
+		return
+	if plan == "skirmish":
+		_plan_skirmish()
 		return
 	var g := gap(plan_foe)
 	# an enemy that is falling apart gets the bayonet
@@ -1508,7 +1560,7 @@ func _run_plan(dt: float) -> void:
 		begin_charge(near)
 		return
 	# someone nearer blocks the way: fight him first
-	if target and target != plan_foe and gap(target) < Config.ATTACK_RANGE + 12.0:
+	if target and target != plan_foe and gap(target) < stand_off() + 12.0:
 		if state == St.MOVE and not own_turn and plan == "attack":
 			state = St.HOLD
 			goal = anchor
@@ -1518,9 +1570,9 @@ func _run_plan(dt: float) -> void:
 	if plan == "flank":
 		_plan_flank()
 		return
-	if g <= Config.ATTACK_RANGE + (25.0 if cover > 0.4 or on_high else 10.0):
-		var crest := state == St.MOVE and g <= Config.ATTACK_RANGE + Config.CREST_HALT and _on_crest(plan_foe)
-		if state == St.MOVE and not own_turn and (g <= Config.ATTACK_RANGE + 2.0 or crest) and (plan_foe.anchor - anchor).normalized().dot(face) > 0.8:
+	if g <= stand_off() + (25.0 if cover > 0.4 or on_high else 10.0):
+		var crest := state == St.MOVE and g <= stand_off() + Config.CREST_HALT and _on_crest(plan_foe)
+		if state == St.MOVE and not own_turn and (g <= stand_off() + 2.0 or crest) and (plan_foe.anchor - anchor).normalized().dot(face) > 0.8:
 			state = St.HOLD
 			goal = anchor
 			goal_face = face
@@ -1539,7 +1591,38 @@ func _run_plan(dt: float) -> void:
 			var gf := u.goal_face if u.state == St.MOVE else u.face
 			if gf.dot(dir) > 0.7: front += gf * 0.7
 	dir = front.normalized()
-	_march_to(_lane(plan_foe.anchor - dir * (Config.ATTACK_RANGE + plan_foe.half_d), dir), dir)
+	_march_to(_lane(plan_foe.anchor - dir * (stand_off() + plan_foe.half_d), dir), dir)
+
+## Light infantry in open order: stay where your muskets reach him and his don't reach you.
+## When he comes on, run back a little, turn round and shoot again.
+func _plan_skirmish() -> void:
+	_open_order(true)
+	var near: Unit
+	var g := 1e9
+	for e: Unit in battle.units:
+		if e.side != side and e.active() and e.kind != Kind.CAV and battle.vision.sees(side, e):
+			var d := gap(e)
+			if d < g:
+				g = d
+				near = e
+	if near == null:
+		return
+	var to := (near.anchor - anchor).normalized()
+	var way := (goal - anchor).dot(to) if state == St.MOVE and not own_turn else 0.0
+	if g < Config.LIGHT_GIVE:
+		if way < -3.0: return
+		var back := (anchor - to * Config.LIGHT_STEP).clamp(Vector2(-350, -300), Vector2(350, 300))
+		if back.distance_to(anchor) > 12.0:
+			_march_to(back, to)
+			return
+	if way > 0.0 and g <= Config.LIGHT_STAND and to.dot(face) > 0.8:
+		state = St.HOLD
+		goal = anchor
+		goal_face = face
+	elif g > Config.LIGHT_FOLLOW and plan_foe.kind != Kind.CAV and (state == St.HOLD or plan_t <= 0.0):
+		plan_t = 2.5
+		var dir := (plan_foe.anchor - anchor).normalized()
+		_march_to(plan_foe.anchor - dir * (Config.LIGHT_STAND - 2.0 + plan_foe.half_d), dir)
 
 func _march_to(at: Vector2, f: Vector2) -> void:
 	goal = at.clamp(Vector2(-350, -300), Vector2(350, 300))
@@ -1603,7 +1686,7 @@ func _own_mind(dt: float) -> void:
 	if is_reserve:
 		var weak: Unit
 		for f: Unit in battle.units:
-			if f.side == side and f.kind == Kind.INF and not f.is_reserve and f.active() and f.n < 90 and f.anchor.distance_to(anchor) < 170.0 and (weak == null or f.n < weak.n):
+			if f.side == side and f.kind == Kind.INF and not f.is_reserve and f.active() and f.n < f.start_n * 0.75 and f.anchor.distance_to(anchor) < 170.0 and (weak == null or f.n < weak.n):
 				weak = f
 		if weak:
 			_decided("leads his men up to join the %s" % weak.uname)
@@ -1633,11 +1716,11 @@ func _own_mind(dt: float) -> void:
 	elif g < 45.0 and personality != "cautious" and morale > (50.0 if personality == "reckless" else 60.0) and (e.morale < Config.WAVERING or e.n < n * 0.55 or (personality == "reckless" and randf() < 0.35)):
 		_decided("orders the charge!")
 		_apply({type = "charge", foe = e})
-	elif plan == "attack" or plan == "flank":
+	elif plan in ["attack", "flank", "skirmish"]:
 		return
 	elif g > 80.0 and morale > 50.0 and (personality == "reckless" or (personality == "steady" and randf() < 0.5)):
-		_decided("marches his men towards the enemy")
-		_apply({type = "attack", foe = e})
+		_decided("sends his men out to skirmish" if skirmisher() else "marches his men towards the enemy")
+		_apply({type = "skirmish" if skirmisher() else "attack", foe = e})
 
 func _decided(what: String) -> void:
 	battle.say(side, "%s (%s) %s" % [officer, uname, what], self)
@@ -1668,7 +1751,7 @@ func _hunt(f: Unit) -> bool:
 ## Infantry whose enemy has disappeared marches to where he was, unless someone else turns up on the way.
 func _plan_hunt() -> void:
 	salvo = 0
-	if target and gap(target) < Config.ATTACK_RANGE + 12.0:
+	if target and gap(target) < stand_off() + 12.0:
 		if state == St.MOVE and not own_turn:
 			state = St.HOLD
 			goal = anchor
@@ -1760,9 +1843,9 @@ func _next_foe() -> Unit:
 		if e.side == side or not e.active() or e.form == Form.SQUARE or not battle.vision.sees(side, e):
 			continue
 		var to := (e.anchor - anchor).normalized()
-		var open := e.morale < Config.SHAKEN or e.state == St.MELEE or -to.dot(e.face) < 0.3
+		var ripe := e.morale < Config.SHAKEN or e.state == St.MELEE or -to.dot(e.face) < 0.3
 		var d := gap(e)
-		if open and d < bd and to.dot(face) > 0.3:
+		if ripe and d < bd and to.dot(face) > 0.3:
 			bd = d
 			best = e
 	return best
@@ -1964,6 +2047,7 @@ func rout() -> void:
 	going_back = false
 	state = St.ROUT
 	broke_count += 1
+	open = false
 	foe = null
 	target = null
 	loose = false
@@ -1976,7 +2060,7 @@ func top_speed() -> float:
 	match kind:
 		Kind.CAV: return Config.CAV_TROT
 		Kind.ART: return Config.WALK * 1.3 if on_foot else Config.GUN_MOVE
-	return Config.WALK * (1.35 if form == Form.COLUMN else (1.5 if plan == "vcharge" else 1.0)) * (0.45 if form == Form.SQUARE else 1.0)
+	return Config.WALK * (1.35 if form == Form.COLUMN else (1.5 if plan == "vcharge" else (Config.LIGHT_PACE if open else 1.0))) * (0.45 if form == Form.SQUARE else 1.0)
 
 func _turn(want: Vector2, dt: float, sp: float, slow := false) -> float:
 	var a := face.angle_to(want)
@@ -2136,7 +2220,7 @@ func _ride_into(f: Unit, dir: Vector2, v: float, loaded: float, busy: bool) -> v
 	var big := heavy()
 	var front := smoothstep(0.25, 0.7, -dir.dot(f.face))
 	if f.form == Form.SQUARE: front = 1.0
-	imp_front = front * (0.4 if f.form == Form.COLUMN else 1.0)
+	imp_front = front * (0.4 if f.form == Form.COLUMN or f.open else 1.0)
 	var steady := smoothstep(Config.IMPACT_WEAK, Config.IMPACT_FIRM, f.morale)
 	var shock := (1.0 + Config.HIGH_SHOCK * edge) * v / Config.CAV_CHARGE
 	if f.kind == Kind.CAV:
@@ -2149,6 +2233,7 @@ func _ride_into(f: Unit, dir: Vector2, v: float, loaded: float, busy: bool) -> v
 		var hard := lerpf(Config.IMPACT_SOFT, 1.0, steady) * lerpf(Config.IMPACT_SIDE, 1.0, front) * lerpf(Config.IMPACT_EMPTY, 1.0, loaded)
 		hard *= lerpf(0.5, 1.0, clampf(f.n / 100.0, 0.0, 1.0)) * (1.0 - 0.3 * f.tired) * (1.0 - Config.IMPACT_SLOPE * edge)
 		if f.form == Form.COLUMN: hard *= Config.IMPACT_COLUMN
+		elif f.open and f.form == Form.LINE: hard *= Config.OPEN_IMPACT
 		if busy or f.reel > 0.0: hard *= Config.IMPACT_BUSY
 		if f.form == Form.SQUARE and f.form_t < 4.0: hard *= 0.8
 		if not big: hard *= Config.IMPACT_LIGHT
@@ -2465,10 +2550,11 @@ func tick(dt: float) -> void:
 	var foot := kind == Kind.INF or on_foot
 	var can_shoot := still and foot and reel <= 0.0 and (target != null or at_general)
 	var rate := dt * Config.loading(side) * (1.0 if morale > Config.SHAKEN else 0.72) * (1.0 - Config.TIRED_LOAD * tired)
+	if skirmisher(): rate /= Config.LIGHT_RELOAD
 	var auto := can_shoot and not hold_fire and plan != "vcharge"
 	var duck := cover > 0.4 and still and (target != null or watch != null)
 	# steady men fire by ranks; shaken men stop listening and fire when they can
-	var by_rank := auto and morale >= Config.SHAKEN
+	var by_rank := auto and morale >= Config.SHAKEN and not open
 	if auto and first_volley:
 		first_volley = false
 		fire_phase = 0
@@ -2613,7 +2699,7 @@ func tick(dt: float) -> void:
 				elif fire_at[i] > 0.0:
 					if (can_shoot or volley_wait > 0.0) and l < 2.5:
 						var ft := fire_at[i] - dt
-						if rk == 1 and ft < 0.3:
+						if rk == 1 and ft < 0.3 and not open:
 							# never fire into the back of a man who is still standing
 							var fm := man_at[s - 1]
 							if fm >= 0 and fm < n and anim[fm] != A_KNEEL and anim[fm] != A_CROUCH: ft = 0.3

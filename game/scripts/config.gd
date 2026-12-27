@@ -13,6 +13,7 @@ static func fear(side: int) -> float: return ENEMY_FEAR[level] if side == 1 else
 ## All the balance numbers in one place. Change them and press Play.
 
 const MEN_PER_UNIT := 120     # infantry, 140 at most
+const LIGHT_MEN := 80         # light infantry
 const RIDERS_PER_UNIT := 40   # cavalry, 140 at most
 const GUNS_PER_BATTERY := 4
 const CREW_PER_GUN := 6
@@ -40,6 +41,27 @@ const RELOAD_TIME := 10.0
 const VOLLEY_SHOCK := 15.0     # morale the enemy loses when a whole company fires at once and comes on with the bayonet
 const VOLLEY_CHARGE := 26.0    # Volley and charge: the company halts here, fires both ranks and goes in
 const RANKS_FIRING := 2       # front rank fires and kneels, second fires over it, the rest wait
+
+# the sky
+const CLOUD_HIGH := 420.0      # metres above the field
+const CLOUD_TILE := 2600.0     # metres before the pattern repeats
+const CLOUD_SPEED := 3.5       # up there the wind is this much stronger
+const CLOUD_LEAST := 0.28      # share of the sky, differs from battle to battle
+const CLOUD_MOST := 0.52
+const CLOUD_SHADOW := 0.36     # how much darker the ground is under a cloud
+
+# light infantry
+const LIGHT_REACH := 1.5       # every musket distance times this, 150 m instead of 100
+const LIGHT_RELOAD := 1.35     # they aim and load with care: so much longer between shots
+const LIGHT_PACE := 1.7        # compared with an ordinary march, while they skirmish
+const LIGHT_STAND := 116.0     # skirmishers stop here and shoot, outside the reach of ordinary muskets
+const LIGHT_FOLLOW := 134.0    # further away than this they go after him
+const LIGHT_GIVE := 92.0       # nearer than this they give ground
+const LIGHT_STEP := 36.0       # this many metres at a time
+const OPEN_FILE := 1.35        # metres between men in open order
+const OPEN_RANK := 2.4
+const OPEN_COVER := 0.5        # chance to hit men in open order, compared with a closed line
+const OPEN_IMPACT := 0.4       # and how well they stop a cavalry charge
 
 # cannons
 const CANNON_RANGE := 430.0

@@ -325,6 +325,9 @@ func _cards(w: float, h: float) -> void:
 				if u.plan == "attack" and u.state in [Unit.St.MOVE, Unit.St.HOLD] and u.kind == Unit.Kind.INF: st = "Attack: " + st.to_lower()
 				elif u.plan == "vcharge" and u.state in [Unit.St.MOVE, Unit.St.HOLD]: st = ["Closing in", "Making ready", "Volley!"][u.salvo]
 				elif u.plan == "flank" and u.kind == Unit.Kind.INF: st = "Flanking"
+				elif u.plan == "skirmish" and u.open and u.state in [Unit.St.MOVE, Unit.St.HOLD]:
+					if u.state == Unit.St.MOVE and not u.own_turn: st = "Skirmish: " + ("falling back" if (u.goal - u.anchor).dot(u.goal_face) < 0.0 else "moving up")
+					else: st = "Skirmish" + (": %d m" % int(u.gap(u.target)) if u.target else "")
 				if u.to_cover and u.state == Unit.St.MOVE: st = "To the fence"
 				elif u.cover > 0.4: st += ", in cover"
 				if u.form == Unit.Form.SQUARE: st += ", square"

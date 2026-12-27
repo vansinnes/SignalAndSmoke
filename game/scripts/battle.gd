@@ -22,6 +22,7 @@ var sfx: Sfx
 var player: Player
 var hud: Hud
 var grass: Grass
+var air: Air
 var scenery: Scenery
 var vision: Vision = Vision.new()
 var start_men := [0, 0]
@@ -89,7 +90,7 @@ func _army(s: int, z: float) -> void:
 	var cav: Array = Nations.of(s).cav
 	var c := Config.MEN_PER_UNIT
 	for i in 5:
-		_unit(s, Unit.Kind.INF, line[i], Vector2((i - 2) * 42.0 * m, 105 * z), f, c, [1.2, 0.95, 0.95, 0.95, 1.05][i], i + 1, ["grenadier", "line", "line", "line", "light"][i])
+		_unit(s, Unit.Kind.INF, line[i], Vector2((i - 2) * 42.0 * m, 105 * z), f, c if i < 4 else Config.LIGHT_MEN, [1.2, 0.95, 0.95, 0.95, 1.05][i], i + 1, ["grenadier", "line", "line", "line", "light"][i])
 	_unit(s, Unit.Kind.CAV, cav[0], Vector2(-150 * m, 125 * z), f, Config.RIDERS_PER_UNIT, 1.05, 6, "hussar")
 	_unit(s, Unit.Kind.CAV, cav[1], Vector2(150 * m, 125 * z), f, Config.RIDERS_PER_UNIT, 1.1, 7, "dragoon")
 	_unit(s, Unit.Kind.ART, "Battery", Vector2(-24 * m, 152 * z), f, Config.GUNS_PER_BATTERY * Config.CREW_PER_GUN, 1.1, 8, "gunner")
@@ -118,6 +119,9 @@ func _scenery() -> void:
 	sun.directional_shadow_max_distance = 170.0
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	add_child(sun)
+	air = Air.new()
+	add_child(air)
+	air.build(self, sun, scenery.ground)
 	var sky_m := ProceduralSkyMaterial.new()
 	sky_m.sky_top_color = Color(0.30, 0.46, 0.68)
 	sky_m.sky_horizon_color = Color(0.80, 0.80, 0.74)
@@ -186,6 +190,7 @@ func _process(dt: float) -> void:
 	var fly := Basis(Vector3(smoke.wind.x, 0, smoke.wind.y).normalized(), Vector3.UP, Vector3(-smoke.wind.y, 0, smoke.wind.x).normalized())
 	for c in get_tree().get_nodes_in_group("cloth"):
 		c.basis = fly
+	air.step(dt if (running and not frozen) or deploying else 0.0, smoke.wind, player.cam.position)
 	grass.follow(Vector2(player.cam.position.x, player.cam.position.z))
 	var cp := Vector2(player.cam.position.x, player.cam.position.z)
 	for u in units:
@@ -345,7 +350,7 @@ func pick_target(u: Unit) -> Unit:
 	if u.kind == Unit.Kind.CAV:
 		return null
 	var art := u.at_guns()
-	var reach := Config.MUSKET_RANGE
+	var reach := Config.MUSKET_RANGE * u.reach()
 	if art: reach = Config.CANISTER_REACH if u.ammo == "canister" else Config.CANNON_RANGE
 	if art and u.prefer and u.prefer.active():
 		# told to shoot at him and nobody else
@@ -410,8 +415,9 @@ func shoot(u: Unit, i: int, p: Vector2, dir: Vector2) -> void:
 	_shot_at_general(u, p, dir)
 	if t == null or t.gone or t.n == 0:
 		return
-	var c := Config.aim_chance(p.distance_to(t.anchor)) * u.skill[i] * Config.skill(u.side) * Config.high_aim(u.edge)
+	var c := Config.aim_chance(p.distance_to(t.anchor) / u.reach()) * u.skill[i] * Config.skill(u.side) * Config.high_aim(u.edge)
 	if t.form == Unit.Form.COLUMN: c *= 1.3
+	elif t.open and t.form == Unit.Form.LINE: c *= Config.OPEN_COVER
 	elif t.form == Unit.Form.SQUARE: c *= 1.2
 	if t.kind == Unit.Kind.CAV: c *= 1.25 if t.pace() < 6.0 else Config.MOVING_TARGET
 	elif t.at_guns(): c *= 0.4
@@ -433,9 +439,9 @@ func _shot_at_general(u: Unit, p: Vector2, dir: Vector2) -> void:
 		return
 	var r := g.pos - p
 	var along := r.dot(dir)
-	if along < 0.0 or along > 110.0 or absf(r.cross(dir)) > 4.0:
+	if along < 0.0 or along > 110.0 * u.reach() or absf(r.cross(dir)) > 4.0:
 		return
-	var c := Config.aim_chance(along) * (0.36 if u.at_general else 0.24)
+	var c := Config.aim_chance(along / u.reach()) * (0.36 if u.at_general else 0.24)
 	if u.target and u.target.active() and u.target.anchor.distance_to(p) < along - 4.0:
 		c *= Config.GENERAL_SCREENED
 	if g.speed > 8.0: c *= 0.6
@@ -450,7 +456,7 @@ func _shot_at_general(u: Unit, p: Vector2, dir: Vector2) -> void:
 ## Can this unit see the enemy general well enough to fire at him?
 func general_in_reach(u: Unit) -> bool:
 	var g := generals[1 - u.side]
-	if not g.up() or u.anchor.distance_to(g.pos) > 65.0 or not vision.sees_general(u.side):
+	if not g.up() or u.anchor.distance_to(g.pos) > 65.0 * u.reach() or not vision.sees_general(u.side):
 		return false
 	var dir := (g.pos - u.anchor).normalized()
 	if u.form != Unit.Form.SQUARE and dir.dot(u.face) < 0.5:

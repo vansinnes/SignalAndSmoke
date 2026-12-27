@@ -5,6 +5,7 @@ const TILE := 50.0
 var crowns: Array[ShaderMaterial] = []     # one for each grove
 var open_want := {}      # grove -> 1 when your own men are in it
 var opened := {}         # and how far its crowns have drawn in
+var ground: ShaderMaterial
 var place := {}          # Vector2i(run, panel) -> [near multimesh, far multimesh, index]
 
 func build() -> void:
@@ -26,6 +27,7 @@ func build() -> void:
 	gm.set_shader_parameter("yards", yards)
 	gm.set_shader_parameter("yard_n", Terrain.yards.size())
 	g.material_override = gm
+	ground = gm
 	g.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(g)
 	var rng := RandomNumberGenerator.new()

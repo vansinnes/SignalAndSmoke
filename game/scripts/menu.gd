@@ -9,6 +9,7 @@ var men := [[], []]          # the figures on show for each side
 var hot := ""                # what the mouse is over
 var rects := {}              # name -> where it is on screen
 var help := false
+var air: Air
 var cam: Camera3D
 var t := 0.0
 var going := false
@@ -68,6 +69,9 @@ func _stage() -> void:
 	cam.position = Vector3(0, 1.75, 11.5)
 	add_child(cam)
 	cam.look_at(Vector3(0, 1.32, 0))
+	air = Air.new()
+	add_child(air)
+	air.build(null, sun)
 	cam.make_current()
 
 ## A few men of the chosen army step forward: line, grenadier, light infantry and gunner, cavalry behind.
@@ -91,6 +95,7 @@ func _show(s: int) -> void:
 	men[s].append(fl)
 
 func _process(dt: float) -> void:
+	air.step(dt, Vector2(1.6, 0.4), cam.position)
 	t += dt
 	cam.position.x = sin(t * 0.15) * 0.25
 	hot = ""

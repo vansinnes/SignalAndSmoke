@@ -5,7 +5,7 @@ class_name Player extends Node3D
 # Each kind of unit only shows what it can do. With mixed units you get what they have in common.
 const NAMES := {attack = "Attack", charge = "Charge", vcharge = "Volley and charge", flank = "Flank", counter = "Counter-flank", skirmish = "Skirmish", stand = "Hold position",
 	back = "Fall back", reserve = "Call reserves", goto = "Move here", freetarget = "Free targets", target = "This target", ball = "Ball shot", canister = "Canister shot"}
-const INF_WHEEL := ["attack", "charge", "vcharge", "flank", "counter", "back", "stand", "reserve", "goto"]
+const INF_WHEEL := ["attack", "charge", "vcharge", "flank", "skirmish", "counter", "back", "stand", "reserve", "goto"]
 const CAV_WHEEL := ["charge", "flank", "skirmish", "counter", "back", "stand", "goto"]
 const ART_WHEEL := ["freetarget", "target", "canister", "back", "goto", "ball"]
 # F opens the drill book, for those who want to do the officers' work themselves.
@@ -301,6 +301,7 @@ static func can_do(u: Unit, type: String) -> bool:
 	match u.kind:
 		Unit.Kind.CAV: return type in CAV_WHEEL
 		Unit.Kind.ART: return type in ART_WHEEL
+	if type == "skirmish": return u.skirmisher()
 	return type in INF_WHEEL and not (type == "reserve" and u.is_reserve)
 
 static func orders_for(us: Array) -> Array:
@@ -506,7 +507,7 @@ func _share_out(u: Unit, t: Unit, count: int) -> Unit:
 func _call_reserves(rider: bool) -> void:
 	var used := {}
 	for t in selected:
-		if t.kind != Unit.Kind.INF or t.is_reserve or t.n >= Config.MEN_PER_UNIT - 3:
+		if t.kind != Unit.Kind.INF or t.is_reserve or t.n >= t.start_n - 3:
 			continue
 		var best: Unit
 		for r in battle.units:
@@ -516,7 +517,7 @@ func _call_reserves(rider: bool) -> void:
 		if best == null:
 			battle.hud.log_line("There are no reserves left", Color(1, 0.8, 0.5))
 			return
-		used[best] = int(used.get(best, 0)) + Config.MEN_PER_UNIT - t.n
+		used[best] = int(used.get(best, 0)) + t.start_n - t.n
 		battle.nets[0].send([best], "reserve", {best: {to = t}}, rider)
 	if used.is_empty():
 		battle.hud.log_line("Choose an infantry company that has lost men", Color(1, 0.8, 0.5))
@@ -662,7 +663,7 @@ func _draw_ghost() -> void:
 			elif u.kind == Unit.Kind.INF and u.state != Unit.St.ROUT and u.form != Unit.Form.SQUARE:
 				# how far your muskets reach: deadly, fair, very poor
 				for q: Array in [[25.0, Color(1, 0.3, 0.2, 0.75)], [50.0, Color(1, 0.65, 0.2, 0.6)], [100.0, Color(1, 1, 0.9, 0.35)]]:
-					var m: Vector2 = u.anchor + u.face * q[0]
+					var m: Vector2 = u.anchor + u.face * float(q[0]) * u.reach()
 					_strip(m - u.right() * u.half_w, m + u.right() * u.half_w, q[1], 0.22)
 	var gen := battle.generals[0]
 	if gen.ring > 0.0:

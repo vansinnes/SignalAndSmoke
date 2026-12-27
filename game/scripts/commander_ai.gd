@@ -263,7 +263,7 @@ func _command_line() -> bool:
 			if not attacking or t - sent_t < 12.0:
 				return false
 			# everyone who is free goes in at the same moment
-			var foes := _share_out(line.filter(func(u: Unit) -> bool: return _free(u) and u.target == null and u.morale > 45.0 and not u.plan in ["attack", "flank", "vcharge"] and not _pending(u) and t - float(last.get(u, -99.0)) > 6.0))
+			var foes := _share_out(line.filter(func(u: Unit) -> bool: return _free(u) and u.target == null and u.morale > 45.0 and not u.skirmisher() and not u.plan in ["attack", "flank", "vcharge"] and not _pending(u) and t - float(last.get(u, -99.0)) > 6.0))
 			if foes.size() < 2:
 				return false
 			sent_t = t
@@ -432,7 +432,8 @@ func _prey_score(u: Unit, f: Unit) -> float:
 	if f.kind == Unit.Kind.CAV: s -= 30.0   # chasing horsemen across the field wins nothing
 	if _steady(f): s -= maxf(0.0, _climb(u, f)) * 2.0
 	if u.heavy() and f.kind == Unit.Kind.INF: s += maxf(0.0, Config.SHAKEN - f.morale) * 0.6 + (15.0 if f.n < f.start_n * 0.7 else 0.0)
-	elif u.kind == Unit.Kind.CAV and _steady(f): s -= 15.0   # hussars leave steady lines to the dragoons
+	elif u.kind == Unit.Kind.CAV and _steady(f) and not f.open: s -= 15.0   # hussars leave steady lines to the dragoons
+	if u.kind == Unit.Kind.CAV and f.open: s += 25.0   # skirmishers in the open are what horsemen dream of
 	return s
 
 ## Tired horses go behind the line, hussars run down broken units, dragoons go for lines about to break.
@@ -626,7 +627,7 @@ func _company(u: Unit) -> Dictionary:
 		return {type = "square"}
 	if u.form == Unit.Form.SQUARE:
 		return {type = "line"} if cav == null and u.form_t > 8.0 else {}
-	if u.n < 80 and reserve_cd <= 0.0:
+	if u.n < u.start_n * 0.66 and reserve_cd <= 0.0:
 		for r: Unit in battle.units:
 			if r.side == side and r.is_reserve and r.active() and r != ambush and not raised.has(r):
 				reserve_cd = 22.0
@@ -635,6 +636,10 @@ func _company(u: Unit) -> Dictionary:
 	if near.is_empty() or phase != Phase.FIGHT:
 		return {}
 	var e: Unit = near.u
+	# his light infantry works in open order, in front of a line that waits as well as one that attacks
+	if u.skirmisher() and u.plan != "skirmish" and u.state == Unit.St.HOLD and u.morale > 40.0 and e.kind != Unit.Kind.CAV and (attacking or u.gap(e) < 190.0):
+		return {type = "skirmish", foe = e}
+	if u.plan == "skirmish" and e.morale >= 32.0: return {}
 	if u.gap(e) < 60.0 and u.state == Unit.St.HOLD:
 		if (e.morale < 32.0 and u.morale > 45.0) or (e.kind == Unit.Kind.ART and u.morale > 50.0):
 			return {type = "charge", foe = e}

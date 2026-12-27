@@ -1,5 +1,19 @@
 # Patch notes
 
+## 27 December 2026: Skirmishers and Clouds
+
+### New
+- **Light infantry can skirmish:** choose Skirmish on the order wheel. The men spread out in open order and fire one by one from about 115 m. When enemy infantry comes on, they run back a little, turn and shoot again.
+- **Open order** halves the chance that muskets hit them, but it is weak against cavalry. They try to form square when riders come. Any other order closes the ranks.
+- **The enemy** sends out skirmishers too, and his cavalry hunts yours.
+- **A living sky:** clouds drift with the wind and drag their shadows over the field. No two battles have the same sky.
+- **Birds:** crows circle over the groves and fly up when the guns begin. Now and then geese cross the field. Farmhouse chimneys smoke.
+
+### Changed
+- **Light infantry** is now 80 men instead of 120. Their muskets reach 150 m instead of 100, and they hit as well at 75 m as line infantry does at 50. They take about a third longer to load.
+- **Attack:** light infantry halts at about 70 m instead of 45.
+- **Reserves** fill a company up to the size it started with.
+
 ## 27 December 2026: Cavalry with Weight
 
 ### New

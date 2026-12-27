@@ -10,6 +10,13 @@ uniform vec3 groves[8];   // x, z, radius
 uniform int grove_n = 0;
 uniform vec3 yards[4];    // the same for farmsteads
 uniform int yard_n = 0;
+// cloud shadows, set by air.gd
+uniform sampler2D clouds : repeat_enable, filter_linear_mipmap, hint_default_black;
+uniform vec2 cloud_air = vec2(0.0);
+uniform vec2 cloud_throw = vec2(0.0);
+uniform float cloud_dark = 0.0;
+uniform float tile = 2600.0;
+uniform float cover = 0.56;
 float h(vec2 p) { p = fract(p * vec2(123.34, 345.45)); p += dot(p, p + 34.345); return fract(p.x * p.y); }
 float ns(vec2 p) {
 	vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
@@ -71,6 +78,7 @@ void fragment() {
 	float road = abs(q.x - road_shape.x * sin(q.y * road_shape.y + road_shape.z) - road_shape.w);
 	c = mix(vec3(0.17, 0.125, 0.075), c, smoothstep(2.2, 4.0, road + fine));
 	c *= 0.62 + 0.76 * fine;
+	c *= 1.0 - cloud_dark * smoothstep(cover - 0.02, cover + 0.18, texture(clouds, (q + cloud_throw - cloud_air) / tile).r);
 	ALBEDO = c * 1.3 * tint;
 	ROUGHNESS = 1.0;
 }
