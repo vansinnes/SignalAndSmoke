@@ -1,0 +1,77 @@
+# Signal and Smoke
+
+A Napoleonic battle where every order travels by flag. Made for Godot 4.8.
+
+## Play
+1. Open Godot, choose Import, and pick `project.godot` in this folder.
+2. Press F5.
+
+## Before the battle
+You place your army inside the gold box, seen from above. Drag units with the left button, or
+hold the right button and draw the line they should form. You and the signal post can be dragged too.
+The box is `ZONE` in `scripts/config.gd`. Press Enter to start.
+
+## The idea
+You -> your flagman -> the central signal post -> the unit's own flag -> the officer.
+Hills, distance, powder smoke and dead flagmen break the chain. When it breaks, ride
+within shouting distance, send a rider (Ctrl while letting go of the order wheel), or move the signal post (M).
+
+## Orders
+Choose a unit with 1-9 (0 = all infantry) or look at it and tap Q. Hold Q for the order wheel, push the
+mouse towards an order and let go. Time crawls while the wheel is open.
+
+| Order | What the officers do |
+|---|---|
+| Attack | Advance on the enemy you look at, line up, fire at 45 m, charge if he wavers. The battery shells him |
+| Flank | Go round his side. Infantry fires into it, cavalry charges it |
+| Skirmish | Cavalry fires pistols at 50 m, rides out to 150 m, lines up, reloads, repeats |
+| Counter-flank | Cavalry hunts enemy cavalry, infantry squares at once when cavalry comes |
+| Fall back, Hold position, Move here, Call reserves | As they say |
+
+F opens the drill book with the detailed orders (paces, formations, volleys).
+Officers turn only when it makes them safer, and never if it opens a flank. A line in a close
+firefight is pinned: that is the moment to flank it.
+An order no flag can carry goes by rider after 10 seconds.
+Steady infantry fires by ranks: the front kneels to reload, the second fires over it.
+Space pauses the battle so you can look around and give orders. Tab is half speed.
+
+## The general
+You can be shot, stabbed and hit by cannon. When you fall, the officers act on their own and every
+unit slowly loses heart until your second-in-command takes over (`GENERAL_DOWN`). After the third
+general the army has no leader for the rest of the battle.
+
+## Muskets
+Deadly at 25 m, fair at 50 m, very poor at 100 m: `AIM_CHANCE` in `scripts/config.gd`. Choose an
+infantry unit to see the distances on the ground.
+
+## Smoke and wind
+The arrow at the top shows where the wind blows. Smoke drifts with it and hides flags, so an army
+with the wind in its face loses its signals first. Place the signal post with that in mind.
+Runs slowly in heavy smoke? Lower `SMOKE` in `scripts/config.gd`.
+
+## Where to change things
+| File | What it holds |
+|---|---|
+| `scripts/config.gd` | All balance numbers: speeds, ranges, morale, signal times |
+| `scripts/unit.gd` | A unit and its individual men |
+| `scripts/signal_net.gd` | The flag chain and riders |
+| `scripts/general.gd` | The general, his flagman, rally and sabre |
+| `scripts/commander_ai.gd` | The enemy general |
+| `scripts/battle.gd` | Army setup (`_army`), shooting, cannons, victory |
+| `scripts/player.gd` | Camera, keys and orders |
+| `scripts/deploy.gd` | Placing the army before the battle |
+| `scripts/hud.gd` | Everything on screen |
+| `scripts/sfx.gd`, `sounds/` | Sounds. Replace an .ogg with your own to change one |
+| `scripts/models.gd` | Loads the Blender models and picks the detail level |
+| `scripts/palettes.gd` | Uniform colours for every unit in both armies |
+| `scripts/fallen.gd` | The dead on the field |
+| `shaders/soldier.gdshader` | All soldier and horse animation |
+
+## Changing the models
+1. Open `blender/signal_and_smoke_models.blend` (made with Blender 5.3).
+2. Each model is a collection, and each moving part is its own object. Keep the object's
+   custom property `part`, and keep the first word of the material names (Coat, Brass, Skin ...).
+3. In the Scripting tab, open `export_to_godot.py` and press Run. It writes `models/*.glb`
+   with four detail levels each. Go back to Godot and it reloads them.
+
+Runs slowly? Lower `DETAIL` in `scripts/config.gd` (0.5 is much lighter).

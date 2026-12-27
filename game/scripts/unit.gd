@@ -1,0 +1,1682 @@
+class_name Unit extends Node3D
+## One company, squadron or battery. The unit thinks; each man inside it keeps
+## his place in the ranks, loads, aims, fires, flinches, fights, runs and dies on his own.
+
+enum Kind {INF, CAV, ART}
+enum Form {LINE, COLUMN, SQUARE, BATTERY}
+enum St {HOLD, MOVE, CHARGE, MELEE, ROUT, FLANK, GUARD, SKIRMISH}
+# soldier animation states, shared with soldier.gdshader
+const A_IDLE := 0.0
+const A_AIM := 1.0
+const A_RELOAD := 3.0
+const A_DEAD := 4.0
+const A_RUN := 5.0
+const A_MELEE := 6.0
+const A_KNEEL := 8.0   # front rank, reloading on one knee
+const A_RISE := 9.0
+const A_PISTOL := 10.0
+
+var battle: Node
+var side := 0
+var kind := Kind.INF
+var uname := ""
+var officer := ""
+var personality := "steady"
+var is_reserve := false
+var look := "line"       # which model the men use
+var key := 0
+
+# --- the unit as a whole
+var anchor := Vector2.ZERO
+var face := Vector2(0, -1)
+var goal := Vector2.ZERO
+var goal_face := Vector2(0, -1)
+var state := St.HOLD
+var form := Form.LINE
+var form_t := 99.0
+var morale := 80.0
+var start_n := 0
+var losses := 0
+var recent := 0.0
+var under_fire := 99.0
+var hold_fire := false
+var target: Unit
+var foe: Unit            # charge or melee opponent
+var gone := false
+var broke_count := 0
+var charge_t := 0.0
+var disobey := 0.0       # cavalry in full charge can't be recalled at once
+var volley_wait := 0.0
+var first_volley := true
+var fire_phase := 0      # 0 front rank's turn, 1 second rank's turn, 2 pause
+var fire_t := 0.0
+var half_w := 15.0
+var half_d := 1.5
+var lost_since_dress := 0
+var dress_t := 0.0
+var think_t := 0.0
+var orders: Array = []   # orders the officer has read but not shouted yet
+var officer_down := 0.0
+var last_order_t := 0.0
+var aim_point := Vector2.INF
+var prefer: Unit          # battery: the enemy you told it to shell
+var kills_total := 0
+
+# --- the officer's own judgement
+var plan := "hold"         # what the general wants: "attack", "flank", "hold" or "" for a drill order
+var plan_foe: Unit
+var plan_t := 0.0
+var plan_wide := false
+var watch: Unit            # what he thinks is the biggest threat
+var notice := 0.0          # how long it has bothered him
+var look_t := 0.0
+var may_turn := true       # false after a Keep facing order
+var facing_lock := 0.0     # battle time until which your own Face order stands
+var own_turn := false      # this turn was his idea
+var guard := false         # counter-flank: cavalry hunts cavalry, infantry forms square by itself
+var clear_t := 0.0
+var alarm := 0.0
+var flank_side := 0.0
+var flank_t := 0.0
+var mind_t := 4.0          # next time he makes up his own mind, when nobody commands
+var at_general := false    # shooting at the enemy general himself
+var sk_phase := 0          # skirmish: 0 waiting out of reach, 1 dashing in, 2 firing, 3 riding out
+var sk_t := 0.0
+var feint := false
+var drive := Vector2.ZERO  # current speed of the whole unit
+
+# --- colours
+var bearer := 0
+var flag_down := 0.0
+var flag: Node3D
+var ack: Node3D
+var officer_fig: Figure
+
+# --- what the player's side knows about it
+var seen_n := 0
+var seen_morale := 80.0
+var seen_t := 0.0
+
+# --- the men (one entry per man)
+var n := 0
+var pos := PackedVector2Array()
+var vel := PackedVector2Array()
+var mface := PackedVector2Array()
+var reload := PackedFloat32Array()
+var fire_at := PackedFloat32Array()
+var skill := PackedFloat32Array()
+var nerve := PackedFloat32Array()
+var anim := PackedFloat32Array()
+var age := PackedFloat32Array()
+var height := PackedFloat32Array()
+var slot := PackedInt32Array()
+var opp := PackedInt32Array()
+var flee := PackedByteArray()
+var ident := PackedInt32Array()
+var kills := PackedInt32Array()
+var coat := PackedByteArray()   # 1 = came up from the reserve, still in his greatcoat
+
+# --- places in the formation
+var off := PackedVector2Array()
+var odir := PackedVector2Array()
+var man_at := PackedInt32Array()
+var ranks := 3
+
+var mm: MultiMesh
+var mat: ShaderMaterial
+var buf := PackedFloat32Array()
+var mm2: MultiMesh       # reserve men serving in a line company
+var mat2: ShaderMaterial
+var buf2 := PackedFloat32Array()
+var lod := -1
+var tick_time := 0.0
+const CAP := 140
+
+# --- battery only
+var guns: Array[Dictionary] = []
+var gun_mm: MultiMesh
+var setup_t := 0.0
+
+func setup(b: Node, s: int, k: Kind, nm: String, at: Vector2, f: Vector2, count: int, quality: float) -> void:
+	battle = b
+	side = s
+	kind = k
+	uname = nm
+	anchor = at
+	goal = at
+	face = f
+	goal_face = f
+	personality = ["steady", "steady", "cautious", "reckless"].pick_random()
+	officer = Names.officer(side)
+	mat = Models.material(side, look)
+	var mmi := MultiMeshInstance3D.new()
+	mm = MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_custom_data = true
+	mm.mesh = Models.lods(Models.key(look, side))[2]
+	mm.instance_count = CAP
+	mmi.multimesh = mm
+	mmi.material_override = mat
+	mmi.custom_aabb = AABB(Vector3(-900, -100, -900), Vector3(1800, 300, 1800))
+	add_child(mmi)
+	buf.resize(CAP * 16)
+	morale = 78.0 + quality * 10.0
+	for i in count:
+		add_man(at, f, clampf(randfn(quality, 0.18), 0.35, 1.8), randf(), randi(), randf_range(0, 2.0))
+	start_n = count
+	seen_n = count
+	seen_morale = morale
+	flag = Models.flag(side)
+	add_child(flag)
+	ack = Models.flag(2, 4.2, 1.0, 1.0)
+	add_child(ack)
+	ack.visible = false
+	officer_fig = Models.figure("aide" if k == Kind.CAV else "officer", side)
+	add_child(officer_fig)
+	if k == Kind.ART:
+		form = Form.BATTERY
+		var g := MultiMeshInstance3D.new()
+		gun_mm = MultiMesh.new()
+		gun_mm.transform_format = MultiMesh.TRANSFORM_3D
+		gun_mm.use_custom_data = true
+		gun_mm.mesh = Models.lods("cannon")[0]
+		gun_mm.instance_count = Config.GUNS_PER_BATTERY
+		g.multimesh = gun_mm
+		g.material_override = Models.material(side, "gunner")
+		g.custom_aabb = mmi.custom_aabb
+		add_child(g)
+		for i in Config.GUNS_PER_BATTERY:
+			guns.append({pos = at, face = f, reload = randf_range(2, 7), kick = 0.0})
+	set_form(Form.BATTERY if k == Kind.ART else Form.LINE)
+	for i in n:
+		var o := off[slot[i]]
+		pos[i] = anchor + right() * o.x - face * o.y
+	for i in guns.size():
+		guns[i].pos = gun_slot(i)
+	bearer = nearest_to_centre()
+
+func add_man(p: Vector2, f: Vector2, sk: float, nv: float, id: int, rl: float, kl := 0, ct := 0) -> void:
+	coat.append(ct)
+	pos.append(p)
+	vel.append(Vector2.ZERO)
+	mface.append(f)
+	reload.append(rl)
+	fire_at.append(0.0)
+	skill.append(sk)
+	nerve.append(nv)
+	anim.append(A_IDLE)
+	age.append(9.0)
+	height.append(0.94 + 0.12 * randf())
+	slot.append(0)
+	opp.append(-1)
+	flee.append(0)
+	ident.append(id)
+	kills.append(kl)
+	n += 1
+
+func right() -> Vector2:
+	return Vector2(-face.y, face.x)
+
+func to_world(o: Vector2) -> Vector2:
+	return anchor + right() * o.x - face * o.y
+
+func gun_slot(i: int) -> Vector2:
+	return to_world(Vector2((i - (Config.GUNS_PER_BATTERY - 1) * 0.5) * 9.0, 0))
+
+func active() -> bool:
+	return not gone and state != St.ROUT and n > 0
+
+func mood() -> String:
+	if state == St.ROUT: return "ROUTING"
+	if morale < Config.WAVERING: return "Wavering"
+	if morale < Config.SHAKEN: return "Shaken"
+	return "Steady"
+
+# ---------------------------------------------------------------- formations
+
+func set_form(f: Form) -> void:
+	if f != form:
+		form_t = 0.0
+	form = f
+	off.clear()
+	odir.clear()
+	var fwd := Vector2(0, -1)
+	if n == 0:
+		return
+	if kind == Kind.ART:
+		ranks = 1
+		for i in n:
+			var g := i % Config.GUNS_PER_BATTERY
+			var r := i / Config.GUNS_PER_BATTERY
+			var spots: Array[Vector2] = [Vector2(-1.35, -0.7), Vector2(1.35, -0.7), Vector2(-1.3, 1.0), Vector2(1.3, 1.0), Vector2(-0.7, 2.8), Vector2(0.8, 3.0)]
+			off.append(Vector2((g - (Config.GUNS_PER_BATTERY - 1) * 0.5) * 9.0, 0) + spots[r % 6] + Vector2(0, (r / 6) * 1.5))
+			odir.append(fwd)
+		half_w = 16.0
+		half_d = 3.0
+	elif f == Form.SQUARE:
+		ranks = 3
+		var m := ceili(n / 12.0)
+		var hs := m * 0.36 + 1.6
+		for i in n:
+			var file := i / 3
+			var sd := file % 4
+			var c := file / 4
+			var o := Vector2((c - (m - 1) * 0.5) * 0.72, -hs + (i % 3) * 0.85)
+			off.append(o.rotated(sd * PI * 0.5))
+			odir.append(fwd.rotated(sd * PI * 0.5))
+		half_w = hs
+		half_d = hs
+	else:
+		var sx := 1.4 if kind == Kind.CAV else 0.72
+		var sy := 2.9 if kind == Kind.CAV else 0.95
+		if f == Form.LINE:
+			ranks = 3
+			if n < 45: ranks = 2
+		else:
+			ranks = 10 if kind == Kind.CAV else 15
+			sx *= 1.1
+		var files := ceili(float(n) / ranks)
+		for i in n:
+			off.append(Vector2((i / ranks - (files - 1) * 0.5) * sx, (i % ranks) * sy))
+			odir.append(fwd)
+		half_w = files * sx * 0.5
+		half_d = ranks * sy * 0.5
+	_assign()
+
+## Give every man the free place that is closest to his side of the unit.
+func _assign() -> void:
+	man_at.resize(off.size())
+	man_at.fill(-1)
+	var r := right()
+	var men := PackedInt64Array()
+	if form == Form.SQUARE:
+		var sl := PackedInt64Array()
+		for i in n:
+			var d := pos[i] - anchor
+			men.append(int((Vector2(d.dot(r), -d.dot(face)).angle() + 4.0) * 10000.0) * 1000 + i)
+			sl.append(int((off[i].angle() + 4.0) * 10000.0) * 1000 + i)
+		men.sort()
+		sl.sort()
+		for i in n:
+			_put(int(men[i] % 1000), int(sl[i] % 1000))
+	elif kind == Kind.ART:
+		for i in n:
+			_put(i, i)
+	else:
+		for i in n:
+			men.append(int(((pos[i] - anchor).dot(r) + 2000.0) * 100.0) * 1000 + i)
+		men.sort()
+		var i := 0
+		while i < n:
+			var chunk := PackedInt64Array()
+			for j in range(i, mini(i + ranks, n)):
+				var id := int(men[j] % 1000)
+				chunk.append(int((2000.0 - (pos[id] - anchor).dot(face)) * 100.0) * 1000 + id)
+			chunk.sort()
+			for j in chunk.size():
+				_put(int(chunk[j] % 1000), i + j)
+			i += ranks
+	lost_since_dress = 0
+	dress_t = 0.0
+
+func _put(man: int, s: int) -> void:
+	slot[man] = s
+	man_at[s] = man
+
+func redress() -> void:
+	set_form(form)
+
+func nearest_to_centre() -> int:
+	var best := 0
+	var bd := 1e9
+	for i in n:
+		var d := pos[i].distance_squared_to(anchor)
+		if d < bd and flee[i] == 0:
+			bd = d
+			best = i
+	return best
+
+# ---------------------------------------------------------------- losses
+
+func kill(i: int, from: Vector2, cannon := false, by_general := false) -> void:
+	if i >= n:
+		return
+	battle.add_corpse(self, i, from, cannon)
+	losses += 1
+	lost_since_dress += 1
+	recent += 1.0
+	under_fire = 0.0
+	var drain := Config.LOSS_DRAIN + recent * 0.035
+	var dir := (from - anchor).normalized()
+	if form != Form.SQUARE and state != St.ROUT and dir.dot(face) < 0.35:
+		drain *= Config.FLANK_MULT
+	if cannon:
+		drain *= Config.CANNON_MULT
+	if battle.general_near(self):
+		drain *= 0.65
+	morale -= drain
+	if officer_down <= 0.0 and randf() < 0.012:
+		officer_down = 12.0
+		morale -= 7.0
+		officer_fig.visible = false
+		battle.say(side, "%s: %s has fallen!" % [uname, officer], self)
+		officer = Names.officer(side)
+	if i == bearer:
+		flag_down = randf_range(4.0, 8.0)
+		morale -= 4.0
+		battle.say(side, "%s: the flag is down!" % uname, self)
+	# the man behind steps up
+	var s := slot[i]
+	if form != Form.BATTERY:
+		while (s + 1) % ranks != 0 and s + 1 < man_at.size() and man_at[s + 1] >= 0:
+			_put(man_at[s + 1], s)
+			s += 1
+	man_at[s] = -1
+	_remove(i)
+	if n == 0:
+		gone = true
+		visible = false
+		return
+	if flag_down > 0.0 and bearer == i or bearer >= n:
+		bearer = nearest_to_centre()
+
+func _remove(i: int) -> void:
+	var l := n - 1
+	if i != l:
+		pos[i] = pos[l]; vel[i] = vel[l]; mface[i] = mface[l]; reload[i] = reload[l]
+		fire_at[i] = fire_at[l]; skill[i] = skill[l]; nerve[i] = nerve[l]; anim[i] = anim[l]
+		age[i] = age[l]; height[i] = height[l]; slot[i] = slot[l]; opp[i] = opp[l]
+		flee[i] = flee[l]; ident[i] = ident[l]; kills[i] = kills[l]; coat[i] = coat[l]
+		if slot[i] < man_at.size() and man_at[slot[i]] == l:
+			man_at[slot[i]] = i
+		if bearer == l:
+			bearer = i
+	pos.resize(l); vel.resize(l); mface.resize(l); reload.resize(l); fire_at.resize(l)
+	skill.resize(l); nerve.resize(l); anim.resize(l); age.resize(l); height.resize(l)
+	slot.resize(l); opp.resize(l); flee.resize(l); ident.resize(l); kills.resize(l); coat.resize(l)
+	n = l
+
+## Reserves: men leave this unit and run to fill the gaps in another.
+func send_men_to(t: Unit) -> int:
+	var k := mini(Config.MEN_PER_UNIT - t.n, n)
+	if k <= 0 or not t.active():
+		return 0
+	if not t.is_reserve:
+		t.make_room_for_coats()
+	var avg := (t.morale * t.n + morale * k) / (t.n + k)
+	for j in k:
+		var i := n - 1
+		t.add_man(pos[i], mface[i], skill[i], nerve[i], ident[i], reload[i], kills[i], 1)
+		_remove(i)
+	t.morale = minf(avg + 7.0, t.morale_cap())
+	t.redress()
+	if n == 0:
+		gone = true
+		visible = false
+	else:
+		if bearer >= n:
+			bearer = 0
+		redress()
+	return k
+
+## Reserve men keep their greatcoats when they join, so you can see who came up.
+func make_room_for_coats() -> void:
+	if mm2:
+		return
+	var m := MultiMeshInstance3D.new()
+	mm2 = MultiMesh.new()
+	mm2.transform_format = MultiMesh.TRANSFORM_3D
+	mm2.use_custom_data = true
+	mm2.mesh = Models.lods(Models.key("reserve", side))[maxi(lod, 0)]
+	mm2.instance_count = CAP
+	mm2.visible_instance_count = 0
+	m.multimesh = mm2
+	mat2 = Models.material(side, "reserve")
+	m.material_override = mat2
+	m.custom_aabb = AABB(Vector3(-900, -100, -900), Vector3(1800, 300, 1800))
+	add_child(m)
+	buf2.resize(CAP * 16)
+
+## Before the battle: put the whole unit down at a spot at once, men, guns and all.
+func deploy_at(at: Vector2, f: Vector2) -> void:
+	anchor = at
+	goal = at
+	face = f.normalized()
+	goal_face = face
+	var r := right()
+	for i in n:
+		var o := off[slot[i]]
+		var d := odir[slot[i]]
+		pos[i] = to_world(o)
+		vel[i] = Vector2.ZERO
+		mface[i] = r * d.x - face * d.y
+	for i in guns.size():
+		guns[i].pos = gun_slot(i)
+		guns[i].face = face
+	setup_t = 0.0
+	tick(0.0001)
+
+## The four corners of the ground a unit covers if it stood at a spot.
+func corners(at: Vector2, f: Vector2) -> Array[Vector2]:
+	var r := Vector2(-f.y, f.x)
+	var front := half_d if form == Form.SQUARE or kind == Kind.ART else 1.0
+	var back := half_d if form == Form.SQUARE else half_d * 2.0
+	return [at - r * half_w + f * front, at + r * half_w + f * front, at + r * half_w - f * back, at - r * half_w - f * back]
+
+func set_detail(cam: Vector2, height := 0.0) -> void:
+	var d := maxf(0.0, cam.distance_to(anchor) - Vector2(half_w, half_d).length() * (0.55 if state != St.ROUT else 1.0))
+	d = Vector2(d, height).length()
+	var l := Models.lod_for(d)
+	if l == lod:
+		return
+	lod = l
+	mm.mesh = Models.lods(Models.key(look, side))[l]
+	if mm2: mm2.mesh = Models.lods(Models.key("reserve", side))[l]
+	if gun_mm: gun_mm.mesh = Models.lods("cannon")[maxi(0, l - 1)]
+
+func morale_cap() -> float:
+	return 100.0 - 45.0 * clampf(float(losses) / maxf(start_n, 1), 0.0, 1.0)
+
+# ---------------------------------------------------------------- orders
+
+## Called when an order has truly arrived (by flag, voice or rider).
+func receive(o: Dictionary) -> void:
+	last_order_t = battle.time
+	var react := randf_range(0.5, 1.2) + (1.5 if officer_down > 0.0 else 0.0) + (1.0 if morale < Config.WAVERING else 0.0)
+	orders.append({o = o, t = react})
+
+func _apply(o: Dictionary) -> void:
+	if state == St.ROUT:
+		return
+	if disobey > 0.0 and o.type != "charge":
+		orders.append({o = o, t = disobey})
+		return
+	var fighting := state == St.MELEE
+	if o.type in ["attack", "flank", "stand"]: plan = {attack = "attack", flank = "flank", stand = "hold"}[o.type]
+	elif not o.type in ["volley", "hold", "free", "keep", "think", "target", "reserve"]:
+		plan = "hold" if o.type in ["goto", "halt", "back"] else ""
+	if not o.type in ["volley", "hold", "free", "keep", "think", "target", "reserve"]:
+		own_turn = false
+		if kind == Kind.CAV or o.type in ["line", "column", "square"]:
+			guard = false
+	match o.type:
+		"goto":
+			if fighting and kind != Kind.CAV:
+				return
+			foe = null
+			goal = o.at
+			goal_face = o.face
+			state = St.MOVE
+			if form == Form.SQUARE:
+				set_form(Form.LINE)
+		"halt":
+			if not fighting:
+				state = St.HOLD
+				goal = anchor
+				goal_face = face
+		"back":
+			foe = null
+			goal = anchor - face * 45.0
+			goal_face = face
+			state = St.MOVE
+			if form == Form.SQUARE:
+				set_form(Form.LINE)
+		"face":
+			if not fighting:
+				goal = anchor
+				goal_face = o.face
+				state = St.MOVE
+				facing_lock = battle.time + Config.FACING_LOCK
+		"forward":
+			if fighting:
+				return
+			foe = null
+			# straight ahead, dressed on the colours, facing kept
+			goal = (anchor + face * float(o.paces) * Config.PACE).clamp(Vector2(-350, -300), Vector2(350, 300))
+			goal_face = face
+			state = St.MOVE
+			if form == Form.SQUARE:
+				set_form(Form.LINE)
+		"flank", "attack":
+			var f: Unit = o.get("foe")
+			if f == null or not f.active():
+				f = battle.nearest_enemy(self, 400.0, o.get("at", anchor))
+			if f == null or kind == Kind.ART:
+				plan = "hold"
+				return
+			may_turn = true
+			hold_fire = false
+			if form == Form.SQUARE: set_form(Form.LINE)
+			if kind == Kind.CAV:
+				# the squadron leader picks the way in: a steady line that faces him is no target head-on
+				var facing: bool = f.kind == Kind.INF and f.morale > Config.SHAKEN and (anchor - f.anchor).normalized().dot(f.face) > 0.4
+				plan = "hold"
+				if o.type == "flank" or facing: begin_flank(f)
+				else: begin_charge(f)
+			else:
+				plan_foe = f
+				plan_t = 0.0
+				plan_wide = false
+				if plan == "flank": _pick_side(f)
+				if not fighting: _run_plan(0.0)
+		"stand":
+			may_turn = true
+			hold_fire = false
+			facing_lock = 0.0
+			plan_foe = null
+			aim_point = Vector2.INF
+			prefer = null
+			if not fighting:
+				foe = null
+				state = St.HOLD
+				goal = anchor
+				goal_face = face
+		"counter":
+			if kind == Kind.ART:
+				return
+			guard = true
+			if kind == Kind.CAV and not fighting:
+				foe = null
+				state = St.GUARD
+		"skirmish":
+			if kind != Kind.CAV or fighting:
+				return
+			var f: Unit = o.get("foe")
+			if f == null or not f.active():
+				f = battle.nearest_enemy(self, 400.0, o.get("at", anchor))
+			if f:
+				begin_skirmish(f)
+		"keep":
+			may_turn = false
+		"think":
+			may_turn = true
+			facing_lock = 0.0
+		"charge":
+			if kind == Kind.ART:
+				return
+			var f: Unit = o.get("foe")
+			if f == null or not f.active():
+				f = battle.nearest_enemy(self, 300.0, o.get("at", anchor))
+			if f:
+				begin_charge(f)
+		"line", "column", "square":
+			if kind == Kind.ART or fighting or (kind == Kind.CAV and o.type == "square"):
+				return
+			var nf: Form = {line = Form.LINE, column = Form.COLUMN, square = Form.SQUARE}[o.type]
+			if nf == Form.SQUARE:
+				state = St.HOLD
+				goal = anchor
+			set_form(nf)
+		"volley":
+			volley(0.6)
+		"hold":
+			hold_fire = true
+			fire_at.fill(0.0)
+		"free":
+			hold_fire = false
+		"reserve":
+			var t: Unit = o.to
+			if t and t.active():
+				var k := send_men_to(t)
+				if k > 0:
+					battle.say(side, "%d men move up to join the %s" % [k, t.uname], t)
+		"target":
+			aim_point = o.at
+			prefer = o.get("foe")
+			hold_fire = false
+			if prefer: # swing the battery round if he is outside its arc
+				var pd := (prefer.anchor - anchor).normalized()
+				if pd.dot(face) < 0.8:
+					goal = anchor
+					goal_face = pd
+					state = St.MOVE
+
+func begin_charge(f: Unit) -> void:
+	if kind != Kind.CAV and form == Form.SQUARE:
+		set_form(Form.LINE)
+	foe = f
+	state = St.CHARGE
+	charge_t = 0.0
+	battle.sfx.play("cheer", Terrain.v3(anchor, 2), 2.0)
+
+func begin_flank(f: Unit) -> void:
+	foe = f
+	state = St.FLANK
+	flank_t = 0.0
+	_pick_side(f)
+
+func _pick_side(f: Unit) -> void:
+	var side_now := (anchor - f.anchor).dot(f.right())
+	if absf(side_now) < 25.0:
+		# straight in front: take the side with fewer enemies
+		var l := 0
+		for u: Unit in battle.units:
+			if u.side == f.side and u != f and u.active() and u.anchor.distance_to(f.anchor) < 130.0:
+				l += 1 if (u.anchor - f.anchor).dot(f.right()) > 0.0 else -1
+		side_now = -float(l) if l != 0 else side_now
+	flank_side = 1.0 if side_now >= 0.0 else -1.0
+
+func volley(wait: float) -> void:
+	# ragged when the men are frightened
+	var rag := 0.12 + (1.0 - clampf(morale / 80.0, 0.0, 1.0)) * 1.8
+	for i in n:
+		var rk := slot[i] % ranks
+		if reload[i] <= 0.0 and rk < Config.RANKS_FIRING:
+			fire_at[i] = wait + 0.7 + rk * 1.9 + randf() * rag * (1.3 - nerve[i])
+	fire_phase = 2
+	fire_t = -2.0
+
+## One rank levels its muskets. Steady men fire together, nervous men raggedly.
+func _rank_volley(rk: int) -> void:
+	var rag := 0.10 + (1.0 - clampf(morale / 85.0, 0.0, 1.0)) * 1.6
+	for i in n:
+		if slot[i] % ranks == rk and reload[i] <= 0.0 and flee[i] == 0:
+			fire_at[i] = 1.05 + randf() * rag * (1.3 - nerve[i])
+
+func _rank_ready(rk: int) -> float:
+	var all := 0
+	var ok := 0
+	for i in n:
+		if slot[i] % ranks == rk:
+			all += 1
+			if reload[i] <= 0.0: ok += 1
+	return float(ok) / maxf(all, 1.0)
+
+## Fire by ranks: front fires and kneels, then the second rank fires over them.
+func _fire_by_ranks(dt: float) -> void:
+	fire_t += dt
+	match fire_phase:
+		0:
+			if fire_t > 0.4 and (_rank_ready(0) > 0.85 or fire_t > 9.0):
+				_rank_volley(0)
+				fire_phase = 1
+				fire_t = 0.0
+		1:
+			if fire_t > 2.0 and (_rank_ready(1) > 0.7 or fire_t > 6.0):
+				_rank_volley(1)
+				fire_phase = 2
+				fire_t = 0.0
+		2:
+			if fire_t > 2.0:
+				fire_phase = 0
+				fire_t = 0.0
+
+# ---------------------------------------------------------------- unit thinking
+
+func dashing() -> bool:
+	return state == St.SKIRMISH and sk_phase == 1
+
+## Does this cavalry look as if it is about to hit someone? Skirmishers fool people here.
+func menacing() -> bool:
+	return state == St.CHARGE or state == St.FLANK or dashing()
+
+## How fast the whole unit is moving right now.
+func pace() -> float:
+	if state == St.CHARGE: return Config.CAV_CHARGE if kind == Kind.CAV else Config.RUN
+	if state == St.SKIRMISH or state == St.FLANK or state == St.GUARD: return drive.length()
+	return top_speed() if state == St.MOVE else 0.0
+
+## Gap in metres between the edges of two formations.
+func gap(u: Unit) -> float:
+	var d := u.anchor - anchor
+	var l := Vector2(absf(d.dot(right())), absf(d.dot(face)))
+	var e := absf(u.face.dot(right()))
+	var uw := lerpf(u.half_w, u.half_d, e)
+	var ud := lerpf(u.half_d, u.half_w, e)
+	return Vector2(maxf(0, l.x - half_w - uw), maxf(0, l.y - half_d - ud)).length()
+
+func _think(dt: float) -> void:
+	recent = maxf(0.0, recent - recent * 0.22 * dt)
+	under_fire += dt
+	form_t += dt
+	disobey = maxf(0.0, disobey - dt)
+	if officer_down > 0.0:
+		officer_down -= dt
+		if officer_down <= 0.0:
+			officer_fig.visible = true
+	if flag_down > 0.0:
+		flag_down -= dt
+		if flag_down <= 0.0:
+			bearer = nearest_to_centre()
+			battle.say(side, "%s: %s raises the flag again" % [uname, Names.soldier(side, ident[bearer])], self)
+	for i in range(orders.size() - 1, -1, -1):
+		orders[i].t -= dt
+	while orders.size() > 0 and orders[0].t <= 0.0:
+		var o: Dictionary = orders.pop_front().o
+		_apply(o)
+		if gone:
+			return
+
+	# --- morale
+	var near: bool = battle.general_near(self)
+	var gain := 0.0
+	if near: gain += Config.GENERAL_REGEN
+	if under_fire > 7.0: gain += 0.7
+	gain += 0.15 * mini(battle.friends_near(self, 55.0), 2)
+	if state == St.ROUT:
+		gain = 0.0
+		if battle.nearest_enemy_dist(self) > 75.0: gain = 2.2
+		if near: gain += 5.0
+	var cav: Unit = battle.cavalry_threat(self)
+	if cav:
+		gain -= 0.6 if form == Form.SQUARE else Config.CHARGE_FEAR
+	if state == St.MELEE and foe:
+		gain -= 1.0 + 2.0 * clampf(float(foe.n) / maxf(n, 1) - 0.8, 0.0, 1.5)
+		if foe.kind == Kind.CAV and kind != Kind.CAV and form != Form.SQUARE:
+			gain -= 1.2
+	if flag_down > 0.0: gain -= 0.5
+	if not battle.led(side):
+		# nobody at the head of the army: no comfort from rest or neighbours, and doubt creeps in
+		gain = minf(gain, 0.0) - Config.LEADERLESS
+	morale = clampf(morale + gain * dt, 0.0, maxf(morale_cap(), 20.0))
+
+	if state == St.ROUT:
+		if morale > Config.RALLY_AT and n > mini(25, int(start_n * 0.35)) and broke_count < 3:
+			state = St.HOLD
+			goal = anchor
+			face = Vector2(0, -1) if side == 0 else Vector2(0, 1)
+			goal_face = face
+			flee.fill(0)
+			redress()
+			battle.say(side, "The %s has rallied!" % uname, self)
+		return
+	if morale < Config.ROUTING or n < (12 if kind == Kind.INF else 7) and kind != Kind.ART:
+		rout()
+		return
+
+	# the most frightened men slip away first, and come back if things improve
+	if morale < Config.WAVERING and state != St.MELEE:
+		for k in 2:
+			var i := randi() % n
+			if nerve[i] < 0.45 and randf() < 0.35 and i != bearer:
+				flee[i] = 1
+	elif morale > 45.0:
+		for k in 6:
+			flee[randi() % n] = 0
+
+	# --- choosing a target
+	think_t -= dt
+	if think_t <= 0.0:
+		think_t = 0.5
+		var old := target
+		target = battle.pick_target(self)
+		if target and old == null and form == Form.LINE:
+			first_volley = true
+		_initiative()
+		_look_around(0.5)
+		at_general = target == null and kind == Kind.INF and battle.general_in_reach(self)
+		if not battle.led(side): _own_mind(0.5)
+		_run_plan(0.5)
+	if target and not target.active() and kind != Kind.ART:
+		target = null
+
+	# --- closing ranks
+	dress_t += dt
+	if lost_since_dress > 0 and dress_t > 6.0 and state != St.MELEE and (lost_since_dress > 7 or under_fire > 6.0) and kind != Kind.ART:
+		redress()
+
+	match state:
+		St.MOVE: _march(dt)
+		St.CHARGE: _charge(dt)
+		St.MELEE: _melee(dt)
+		St.FLANK: _flank(dt)
+		St.GUARD: _guard(dt)
+		St.SKIRMISH: _skirmish(dt)
+	if state in [St.HOLD, St.MOVE, St.GUARD, St.FLANK, St.SKIRMISH]:
+		var hit: Unit = battle.touching_enemy(self, 1.5)
+		if hit and kind != Kind.ART:
+			enter_melee(hit)
+
+## The officer keeps an eye on the field. If something worse than the enemy in front
+## of him turns up, he wheels his men to face it.
+func _look_around(dt: float) -> void:
+	var a: Dictionary = battle.assess(self)
+	watch = a.who
+	# shooting it out with someone: such a line can't dance about
+	var pinned := target != null and (under_fire < 6.0 or gap(target) < 72.0)
+	if kind == Kind.INF and (guard or not pinned or form == Form.SQUARE):
+		_guard_square(dt)
+	if watch == null or state != St.HOLD or form == Form.SQUARE or officer_down > 0.0 or a.score < 12.0:
+		notice = 0.0
+		return
+	if (not may_turn or battle.time < facing_lock) and battle.led(side):
+		notice = 0.0
+		return
+	# weigh every way he could face, not just the scariest enemy
+	var now: float = battle.risk(self, a.list, face)
+	var best := face
+	var least := now
+	var tries: Array[Vector2] = []
+	var mid := Vector2.ZERO
+	for e: Array in a.list:
+		tries.append(e[0])
+		mid += e[0] * e[1]
+	if mid.length() > 0.1: tries.append(mid.normalized())
+	var open_now: int = battle.open_flanks(self, face)
+	for f in tries:
+		# whatever else, a turn must not show his flank to one more enemy
+		if battle.open_flanks(self, f) > open_now:
+			continue
+		# never turn the muskets away from the enemy he is fighting
+		if pinned and f.dot((target.anchor - anchor).normalized()) < 0.72:
+			continue
+		var r: float = battle.risk(self, a.list, f)
+		if r < least:
+			least = r
+			best = f
+	var off_by := absf(face.angle_to(best))
+	if off_by < 0.2 or now - least < maxf(7.0, now * Config.TURN_GAIN):
+		notice = 0.0
+		return
+	notice += dt
+	var need: float = Config.OFFICER_NOTICE[personality]
+	if pinned: need += 2.0
+	if morale < Config.SHAKEN: need += 1.5
+	if notice < need:
+		return
+	notice = 0.0
+	goal = anchor
+	goal_face = best
+	own_turn = true
+	state = St.MOVE
+	if off_by > 0.6:
+		battle.say(side, "%s turns the %s to cover its flank" % [officer, uname], self)
+
+## Counter-flank for infantry: permission to form square without waiting for a flag.
+func _guard_square(dt: float) -> void:
+	if state != St.HOLD and state != St.MOVE:
+		return
+	var c: Unit = battle.cavalry_coming(self, 120.0)
+	if c:
+		clear_t = 0.0
+		if form != Form.SQUARE:
+			# without orders for it he needs time to see them and make up his mind, and shaken men won't manage it
+			if not guard:
+				if morale < Config.SHAKEN: return
+				alarm += dt
+				var seen: bool = (c.anchor - anchor).normalized().dot(face) > 0.3
+				if alarm < Config.OFFICER_NOTICE[personality] + (1.0 if seen else 4.0): return
+			alarm = 0.0
+			battle.say(side, "%s sees the cavalry and forms square!" % officer, self)
+			state = St.HOLD
+			goal = anchor
+			goal_face = face
+			set_form(Form.SQUARE)
+	elif form != Form.SQUARE:
+		alarm = 0.0
+	else:
+		clear_t += dt
+		if clear_t > 7.0:
+			set_form(Form.LINE)
+
+func _ride_to(p: Vector2, sp: float, dt: float) -> float:
+	var d := p - anchor
+	var l := d.length()
+	if l < 1.0:
+		drive = Vector2.ZERO
+		return l
+	if _turn(d / l, dt, sp * 2.0) > 0.7: sp *= 0.4
+	drive = d / l * minf(sp, l / dt)
+	anchor += drive * dt
+	return l
+
+## Swing wide around the enemy's side, then charge in from there.
+func _flank(dt: float) -> void:
+	flank_t += dt
+	if foe == null or not foe.active():
+		foe = null
+		drive = Vector2.ZERO
+		_settle()
+		return
+	var rel := anchor - foe.anchor
+	var ahead := rel.dot(foe.face)
+	var out := rel.dot(foe.right()) * flank_side
+	var wide := foe.half_w + Config.FLANK_WIDTH
+	var r := foe.right() * flank_side
+	# close to his side or rear already? then go
+	if rel.normalized().dot(foe.face) < 0.2 and gap(foe) < 62.0:
+		battle.say(side, "%s has found the flank of the enemy %s!" % [uname, foe.uname], self)
+		begin_charge(foe)
+		return
+	if flank_t > 50.0:
+		battle.say(side, "%s could not get around the enemy" % uname, self)
+		foe = null
+		drive = Vector2.ZERO
+		_settle()
+		return
+	var p := foe.anchor + r * wide - foe.face * 14.0
+	if ahead > 20.0 and out < wide * 0.8:
+		p = foe.anchor + r * (wide + 25.0) + foe.face * minf(ahead, 70.0)
+	_ride_to(p.clamp(Vector2(-360, -310), Vector2(360, 310)), Config.CAV_TROT * 1.5, dt)
+
+## Counter-flank for cavalry: stay beside the infantry and ride down enemy cavalry that comes round.
+func _guard(dt: float) -> void:
+	drive = Vector2.ZERO
+	var prey: Unit
+	var ward: Unit
+	var best := 1e9
+	for e: Unit in battle.units:
+		if e.side == side or e.kind != Kind.CAV or not e.active():
+			continue
+		for f: Unit in battle.units:
+			if f.side == side and f.kind != Kind.CAV and f.active() and not f.is_reserve:
+				var s := f.anchor.distance_to(e.anchor) + f.anchor.distance_to(anchor) * 0.6
+				if e.foe == f: s -= 120.0
+				if s < best:
+					best = s
+					prey = e
+					ward = f
+	if prey == null:
+		return
+	watch = prey
+	var d := prey.anchor.distance_to(anchor)
+	if (prey.menacing() and d < Config.GUARD_REACH) or d < 70.0:
+		battle.say(side, "%s rides out to stop the enemy cavalry!" % uname, self)
+		begin_charge(prey)
+		return
+	var sg := signf((prey.anchor - ward.anchor).dot(ward.right()))
+	var post := ward.anchor + ward.right() * (sg if sg != 0.0 else 1.0) * (ward.half_w + half_w + 8.0) - ward.face * 12.0
+	if post.distance_to(anchor) > 14.0:
+		_ride_to(post, Config.CAV_TROT * 1.3, dt)
+	else:
+		_turn((prey.anchor - anchor).normalized(), dt, Config.CAV_TROT)
+
+func begin_skirmish(f: Unit) -> void:
+	foe = f
+	state = St.SKIRMISH
+	sk_phase = 0
+	sk_t = 0.0
+
+## Hover out of reach, dash in when the enemy is busy loading, fire the pistols, get out, reload.
+## With empty pistols they still dash in and turn away, to frighten infantry into squares.
+func _skirmish(dt: float) -> void:
+	sk_t += dt
+	drive = Vector2.ZERO
+	if foe == null or not foe.active():
+		foe = battle.nearest_enemy(self, 330.0, anchor)
+		if foe == null:
+			_settle()
+			return
+	if morale < Config.WAVERING + 4.0:
+		battle.say(side, "%s has had enough and pulls back" % uname, self)
+		foe = null
+		_apply({type = "back"})
+		return
+	var g := gap(foe)
+	var to := (foe.anchor - anchor).normalized()
+	# real cavalry coming for them: no more games
+	var danger: Unit = battle.nearest_enemy(self, 60.0, anchor)
+	if danger and danger.kind == Kind.CAV and danger.state == St.CHARGE and danger.foe == self and sk_phase != 3:
+		sk_phase = 3
+		sk_t = 0.0
+	match sk_phase:
+		0:
+			if g > Config.SKIRMISH_NEAR + 22.0:
+				_ride_to(foe.anchor, Config.CAV_TROT * 1.5, dt)
+			elif g < Config.SKIRMISH_NEAR - 25.0 and sk_t < 10.0:
+				_ride_to(anchor - to * 30.0, Config.CAV_TROT * 1.3, dt)
+			else:
+				_turn(to, dt, Config.CAV_TROT)
+				var ready := _loaded()
+				# the moment to go is just after they have fired
+				var chance := foe.kind != Kind.INF or foe.form == Form.SQUARE or foe.target != null or foe._rank_ready(0) < 0.5
+				if ready > 0.8 and _lined_up() and (chance or sk_t > 20.0):
+					feint = false
+					_dash()
+				elif sk_t > 5.0 and ready < 0.5 and _lined_up() and foe.kind == Kind.INF and foe.form != Form.SQUARE and foe._rank_ready(0) < 0.5 and randf() < 0.3 * dt:
+					feint = true
+					_dash()
+		1:
+			_ride_to(foe.anchor, Config.CAV_CHARGE, dt)
+			if g < (65.0 if feint else Config.PISTOL_RANGE):
+				sk_phase = 3 if feint else 2
+				sk_t = 0.0
+				if not feint:
+					for i in n: fire_at[i] = 0.05 + randf() * 0.55
+			elif sk_t > 22.0:
+				sk_phase = 3
+				sk_t = 0.0
+		2:
+			_ride_to(foe.anchor, Config.CAV_TROT * 0.5, dt)
+			if sk_t > 0.7:
+				sk_phase = 3
+				sk_t = 0.0
+		3:
+			var out := anchor - to * 60.0
+			_ride_to(out.clamp(Vector2(-355, -305), Vector2(355, 305)), Config.CAV_CHARGE * 0.95, dt)
+			if g > Config.SKIRMISH_NEAR or sk_t > 18.0:
+				sk_phase = 0
+				sk_t = 0.0
+
+func _dash() -> void:
+	sk_phase = 1
+	sk_t = 0.0
+	battle.sfx.play("cheer", Terrain.v3(anchor, 2), -4.0)
+
+## Most riders back in their places?
+func _lined_up() -> bool:
+	var c := 0
+	for i in n:
+		if pos[i].distance_squared_to(to_world(off[slot[i]])) < 5.0: c += 1
+	return c > n * 0.8
+
+func _loaded() -> float:
+	var c := 0
+	for i in n:
+		if reload[i] <= 0.0: c += 1
+	return float(c) / maxf(n, 1)
+
+## Infantry carrying out "attack" or "flank": the captain works out the details himself.
+func _run_plan(dt: float) -> void:
+	if kind != Kind.INF or plan == "hold" or plan == "" or state in [St.MELEE, St.CHARGE, St.ROUT] or form == Form.SQUARE or officer_down > 0.0:
+		return
+	plan_t -= dt
+	if plan_foe == null or not plan_foe.active():
+		plan_foe = battle.nearest_enemy(self, 230.0, anchor)
+		plan = "attack"
+		if plan_foe == null:
+			plan = "hold"
+			battle.say(side, "The %s sees no enemy left to attack" % uname, self)
+			return
+	if morale < Config.WAVERING + 5.0:
+		plan = "hold"
+		state = St.HOLD
+		goal = anchor
+		goal_face = face
+		battle.say(side, "%s halts the attack. His men have had enough" % officer, self)
+		return
+	var g := gap(plan_foe)
+	# an enemy that is falling apart gets the bayonet
+	var near: Unit = target if target else plan_foe
+	if gap(near) < 55.0 and near.kind != Kind.CAV and morale > 50.0 and state == St.HOLD and (near.morale < Config.WAVERING or near.n < n * 0.5 or near.kind == Kind.ART):
+		battle.say(side, "%s sees them waver and orders the charge!" % officer, self)
+		begin_charge(near)
+		return
+	# someone nearer blocks the way: fight him first
+	if target and target != plan_foe and gap(target) < Config.ATTACK_RANGE + 12.0:
+		if state == St.MOVE and not own_turn and plan == "attack":
+			state = St.HOLD
+			goal = anchor
+			goal_face = face
+			first_volley = true
+		return
+	if plan == "flank":
+		_plan_flank()
+		return
+	if g <= Config.ATTACK_RANGE + 10.0:
+		if state == St.MOVE and not own_turn and g <= Config.ATTACK_RANGE + 2.0 and (plan_foe.anchor - anchor).normalized().dot(face) > 0.8:
+			state = St.HOLD
+			goal = anchor
+			goal_face = face
+			first_volley = true
+		if state == St.MOVE or (plan_foe.anchor - anchor).normalized().dot(face) > 0.45:
+			return
+	if plan_t > 0.0 and state == St.MOVE:
+		return
+	plan_t = 2.5
+	var dir := (plan_foe.anchor - anchor).normalized()
+	# keep a common front with the companies on either side
+	var front := dir
+	for u: Unit in battle.units:
+		if u != self and u.side == side and u.kind == Kind.INF and u.active() and not u.is_reserve and u.anchor.distance_to(anchor) < 75.0:
+			var gf := u.goal_face if u.state == St.MOVE else u.face
+			if gf.dot(dir) > 0.7: front += gf * 0.7
+	dir = front.normalized()
+	_march_to(_lane(plan_foe.anchor - dir * (Config.ATTACK_RANGE + plan_foe.half_d), dir), dir)
+
+func _march_to(at: Vector2, f: Vector2) -> void:
+	goal = at.clamp(Vector2(-350, -300), Vector2(350, 300))
+	goal_face = f
+	own_turn = false
+	state = St.MOVE
+
+## Find a place in the line that no neighbour has taken.
+func _lane(at: Vector2, f: Vector2) -> Vector2:
+	var r := Vector2(-f.y, f.x)
+	for k in 3:
+		for u: Unit in battle.units:
+			if u == self or u.side != side or not u.active() or u.is_reserve or u.kind == Kind.CAV:
+				continue
+			var d := at - u.goal
+			var room := half_w + u.half_w + 5.0
+			if absf(d.dot(f)) < 22.0 and absf(d.dot(r)) < room:
+				var s := signf((anchor - u.anchor).dot(r))
+				at += r * ((s if s != 0.0 else 1.0) * room - d.dot(r))
+	return at
+
+## Infantry marching round the enemy's side to fire into it.
+func _plan_flank() -> void:
+	var f := plan_foe
+	var r := f.right() * flank_side
+	var rel := anchor - f.anchor
+	var spot := f.anchor + r * (f.half_w + 38.0) - f.face * 4.0
+	if anchor.distance_to(spot) < 9.0 or (rel.normalized().dot(f.face) < 0.25 and gap(f) < 48.0):
+		plan = "attack"
+		plan_t = 6.0
+		battle.say(side, "The %s is on the enemy's flank!" % uname, self)
+		_march_to(anchor, (f.anchor - anchor).normalized())
+		return
+	if plan_t > 0.0 and state == St.MOVE:
+		return
+	plan_t = 2.0
+	if rel.dot(f.face) > 30.0 and rel.dot(r) < f.half_w + 30.0:
+		_march_to(f.anchor + r * (f.half_w + 62.0) + f.face * minf(rel.dot(f.face), 75.0), -r)
+	else:
+		_march_to(spot, -r)
+
+## Nobody commands the army. Each officer does what his eyes and his character tell him.
+func _own_mind(dt: float) -> void:
+	mind_t -= dt
+	if mind_t > 0.0 or state in [St.MELEE, St.CHARGE, St.ROUT] or officer_down > 0.0 or form == Form.SQUARE:
+		return
+	mind_t = randf_range(4.0, 8.0) * (1.3 if personality == "cautious" else 1.0)
+	var e: Unit = battle.nearest_enemy(self, 350.0, anchor)
+	if e == null or kind == Kind.ART:
+		return
+	var g := gap(e)
+	var to := (e.anchor - anchor).normalized()
+	if is_reserve:
+		var weak: Unit
+		for f: Unit in battle.units:
+			if f.side == side and f.kind == Kind.INF and not f.is_reserve and f.active() and f.n < 90 and f.anchor.distance_to(anchor) < 170.0 and (weak == null or f.n < weak.n):
+				weak = f
+		if weak:
+			_decided("leads his men up to join the %s" % weak.uname)
+			_apply({type = "reserve", to = weak})
+		return
+	if kind == Kind.CAV:
+		if state in [St.FLANK, St.SKIRMISH] or (state == St.GUARD and randf() < 0.7):
+			return
+		if morale < 45.0:
+			_decided("pulls his riders back")
+			_apply({type = "back"})
+		elif personality == "reckless" or (e.target != null and personality == "steady"):
+			_decided("goes for the flank of the enemy %s" % e.uname)
+			_apply({type = "flank", foe = e})
+		elif personality == "steady":
+			_decided("sends his riders out to skirmish")
+			_apply({type = "skirmish", foe = e})
+		elif state != St.GUARD:
+			_decided("stays close to guard the infantry")
+			_apply({type = "counter"})
+		return
+	if state != St.HOLD:
+		return
+	if morale < 40.0 and personality != "reckless" and g < 95.0:
+		_decided("pulls his men back")
+		_apply({type = "back"})
+	elif g < 45.0 and personality != "cautious" and morale > (50.0 if personality == "reckless" else 60.0) and (e.morale < Config.WAVERING or e.n < n * 0.55 or (personality == "reckless" and randf() < 0.35)):
+		_decided("orders the charge!")
+		_apply({type = "charge", foe = e})
+	elif plan == "attack" or plan == "flank":
+		return
+	elif g > 80.0 and morale > 50.0 and (personality == "reckless" or (personality == "steady" and randf() < 0.5)):
+		_decided("marches his men towards the enemy")
+		_apply({type = "attack", foe = e})
+
+func _decided(what: String) -> void:
+	battle.say(side, "%s (%s) %s" % [officer, uname, what], self)
+
+## After a fight or a missed chance: back to guarding, or just stand.
+func _settle() -> void:
+	goal = anchor
+	goal_face = face
+	state = St.GUARD if guard and kind == Kind.CAV and morale > Config.WAVERING else St.HOLD
+
+func _initiative() -> void:
+	# a cut-off officer falls back on his own character
+	if battle.time - last_order_t < 45.0 or state != St.HOLD or kind != Kind.INF or is_reserve:
+		return
+	if flag_down <= 0.0 and battle.nets[side].post_sees(self):
+		return
+	if personality == "reckless" and target and gap(target) < 35.0 and morale > 65.0:
+		battle.say(side, "%s has no orders. %s charges on his own!" % [uname, officer], self)
+		last_order_t = battle.time
+		begin_charge(target)
+	elif personality == "cautious" and morale < 40.0:
+		battle.say(side, "%s has no orders. %s pulls his men back" % [uname, officer], self)
+		last_order_t = battle.time
+		_apply({type = "back"})
+
+func rout() -> void:
+	state = St.ROUT
+	broke_count += 1
+	foe = null
+	target = null
+	morale = minf(morale, 10.0)
+	battle.on_rout(self)
+
+func top_speed() -> float:
+	match kind:
+		Kind.CAV: return Config.CAV_TROT
+		Kind.ART: return Config.GUN_MOVE
+	return Config.WALK * (1.35 if form == Form.COLUMN else 1.0) * (0.45 if form == Form.SQUARE else 1.0)
+
+func _turn(want: Vector2, dt: float, sp: float, slow := false) -> float:
+	var a := face.angle_to(want)
+	if absf(a) > 1.9 and kind != Kind.ART:
+		face = -face
+		_assign_after_flip()
+		a = face.angle_to(want)
+	var rate := clampf(2.2 * sp / maxf(half_w, 4.0), 0.15, 1.2)
+	if slow and kind != Kind.CAV: rate = Config.OFFICER_WHEEL
+	face = face.rotated(clampf(a, -rate * dt, rate * dt)).normalized()
+	return absf(face.angle_to(want))
+
+func _assign_after_flip() -> void:
+	# turn about: keep the unit's footprint in the same place
+	anchor -= face * (half_d * 2.0)
+	_assign()
+
+func _march(dt: float) -> void:
+	var d := goal - anchor
+	var l := d.length()
+	var sp := top_speed()
+	var want := goal_face
+	if l > 14.0:
+		var dn := d / l
+		if dn.dot(goal_face) < 0.75 and not (dn.dot(goal_face) < -0.6 and l < 60.0):
+			want = dn
+	var a := _turn(want, dt, sp * 1.6, own_turn)
+	if a > 0.5: sp *= 0.25
+	setup_t = 4.0
+	if l > sp * dt:
+		anchor += d / l * sp * dt
+	else:
+		anchor = goal
+		if a < 0.05:
+			face = goal_face
+			state = St.HOLD
+			first_volley = true
+			if not own_turn:
+				facing_lock = maxf(facing_lock, battle.time + 5.0)
+			own_turn = false
+
+func _charge(dt: float) -> void:
+	charge_t += dt
+	if foe == null or not foe.active():
+		foe = null
+		_settle()
+		redress()
+		return
+	var d := foe.anchor - anchor
+	var g := gap(foe)
+	var top := Config.CAV_CHARGE if kind == Kind.CAV else Config.RUN
+	var sp := lerpf(top_speed(), top, clampf(charge_t / 3.0, 0.0, 1.0))
+	if kind == Kind.CAV and g > 110.0:
+		sp = Config.CAV_TROT * 1.3
+	if _turn(d.normalized(), dt, sp * 2.0) > 0.7: sp *= 0.4
+	anchor += d.normalized() * sp * dt
+	if kind == Kind.CAV:
+		disobey = 4.0 if g < 60.0 else 0.0
+		if g < 9.0 and foe.form == Form.SQUARE and foe.form_t > 4.0 and foe.morale > 25.0:
+			# horses won't ride onto a wall of bayonets
+			morale -= 14.0
+			disobey = 0.0
+			battle.say(side, "%s recoils from the square!" % uname, self)
+			battle.say(foe.side, "The %s holds in square. The cavalry turns away!" % foe.uname, foe)
+			var away := (anchor - foe.anchor).normalized()
+			goal = anchor + away * 85.0
+			goal_face = -away
+			foe = null
+			state = St.MOVE
+			return
+	if g < 1.0:
+		var f := foe
+		enter_melee(f)
+		if kind == Kind.CAV and f.form != Form.SQUARE:
+			f.morale -= Config.CHARGE_SHOCK + (Config.CHARGE_FLANK if d.normalized().dot(f.face) > -0.3 else 0.0)
+		elif kind == Kind.INF:
+			f.morale -= 6.0
+
+func enter_melee(f: Unit) -> void:
+	foe = f
+	state = St.MELEE
+	opp.fill(-1)
+	fire_at.fill(0.0)
+	if f.state != St.MELEE and f.state != St.ROUT:
+		f.foe = self
+		f.state = St.MELEE
+		f.opp.fill(-1)
+		f.fire_at.fill(0.0)
+		if f.kind == Kind.CAV: f.disobey = 0.0
+
+func _melee(_dt: float) -> void:
+	if kind == Kind.CAV:
+		disobey = maxf(disobey, 1.0)
+	var c := Vector2.ZERO
+	for i in range(0, n, 4):
+		c += pos[i]
+	anchor = anchor.lerp(c / ceilf(n / 4.0), 0.1)
+	if foe == null or not foe.active():
+		var hit: Unit = battle.touching_enemy(self, 6.0)
+		if hit:
+			enter_melee(hit)
+			return
+		foe = null
+		_settle()
+		if kind == Kind.CAV:
+			disobey = 2.0
+		redress()
+	elif anchor.distance_to(foe.anchor) > 70.0:
+		foe = null
+
+# ---------------------------------------------------------------- every man
+
+func tick(dt: float) -> void:
+	if gone:
+		return
+	_think(dt)
+	if gone:
+		return
+	var r := right()
+	var cavalry := kind == Kind.CAV
+	var walk := top_speed()
+	var fast := Config.CAV_CHARGE * 1.1 if cavalry else Config.RUN
+	var lead := Vector2.ZERO
+	if state == St.MOVE:
+		var gd := goal - anchor
+		if gd.length() > 0.5: lead = gd.normalized() * walk * 0.9
+	elif state in [St.FLANK, St.GUARD, St.SKIRMISH]:
+		lead = drive * 0.9
+		walk = maxf(Config.CAV_TROT * 1.6, drive.length() * 1.1)
+	elif state == St.CHARGE and foe:
+		walk = fast
+		lead = (foe.anchor - anchor).normalized() * fast * 0.7
+	var routed := state == St.ROUT
+	var melee := state == St.MELEE and foe != null and not foe.gone
+	var home := Vector2(0, 1) if side == 0 else Vector2(0, -1)
+	var run_dir := home
+	if routed:
+		var e: Unit = battle.nearest_enemy(self, 60.0, anchor)
+		if e: run_dir = (home + (anchor - e.anchor).normalized() * 0.8).normalized()
+	var still := state == St.HOLD and form_t > 1.5
+	var can_shoot := still and kind == Kind.INF and (target != null or at_general)
+	var rate := dt * (1.0 if morale > Config.SHAKEN else 0.72)
+	var auto := can_shoot and not hold_fire
+	# steady men fire by ranks; shaken men stop listening and fire when they can
+	var by_rank := auto and morale >= Config.SHAKEN
+	if auto and first_volley:
+		first_volley = false
+		fire_phase = 0
+		fire_t = 0.0
+	if by_rank:
+		_fire_by_ranks(dt)
+	var tpos: Vector2 = target.anchor if target else (battle.generals[1 - side].pos if at_general else Vector2.ZERO)
+	var ground := Terrain.H
+	var reach := 2.6 if cavalry else 1.5
+	var csum := Vector2.ZERO
+	var dead_foes := 0
+	var B := buf
+	var B2 := buf2
+	var split := mm2 != null
+	var n1 := 0
+	var n2 := 0
+	var P := pos
+	var V := vel
+	var F := mface
+	var i := 0
+	while i < n:
+		var p := P[i]
+		var s := slot[i]
+		var want: Vector2
+		var look_dir: Vector2
+		var a := anim[i]
+		var ag := age[i] + dt
+		var na := A_IDLE
+		if routed:
+			var j := sin(float(ident[i] % 628) * 0.01) * 0.5
+			want = run_dir.rotated(j) * fast * (0.75 + 0.35 * nerve[i])
+			look_dir = run_dir
+			na = A_RUN
+		elif melee:
+			var on := foe.n
+			var o := opp[i]
+			var bd := 1e9
+			if o >= on or o < 0: o = -1
+			else: bd = p.distance_squared_to(foe.pos[o])
+			# look_dir around for someone closer
+			for k in 3:
+				var c := randi() % on
+				var dd := p.distance_squared_to(foe.pos[c])
+				if dd < bd:
+					bd = dd
+					o = c
+			opp[i] = o
+			var dv := foe.pos[o] - p
+			var dl := sqrt(bd)
+			look_dir = dv / maxf(dl, 0.01)
+			if form == Form.SQUARE and foe.kind == Kind.CAV:
+				var oq := off[s]
+				dv = anchor + r * oq.x - face * oq.y - p
+				want = dv.limit_length(2.0)
+			elif dl > reach:
+				want = look_dir * (fast if cavalry else Config.RUN * 0.75) * (0.8 + 0.4 * skill[i])
+			else:
+				want = Vector2(sin(ag * 1.7 + i), cos(ag * 1.3 + i * 2)) * 0.5
+			na = A_MELEE if dl < 9.0 else A_IDLE
+			if dl < reach + 0.5 and randf() < dt * 0.75:
+				if randf() < _blow(i, o):
+					foe.kill(o, p)
+					kills[i] += 1
+					kills_total += 1
+					if foe.gone or foe.n == 0:
+						foe = null
+						melee = false
+		elif flee[i] == 1:
+			var tt := anchor - face * (24.0 + 14.0 * nerve[i]) + r * (float(ident[i] % 40) - 20.0)
+			want = ((tt - p) * 0.8).limit_length(fast * 0.8)
+			look_dir = -want.normalized() if want.length() < 0.5 else want.normalized()
+			na = A_RUN if want.length() > 1.0 else A_IDLE
+		else:
+			var o := off[s]
+			var d := anchor + r * o.x - face * o.y - p
+			var l := d.length()
+			var od := odir[s]
+			look_dir = r * od.x - face * od.y
+			var cap := walk * 1.3 if l < 6.0 else fast
+			if l > 0.12 or lead != Vector2.ZERO:
+				want = (lead + d * 1.6).limit_length(cap)
+				if l > 1.2 and want.length() > 0.7 and state != St.CHARGE:
+					look_dir = want.normalized()
+			if cavalry and reload[i] > 0.0 and (state != St.SKIRMISH or sk_phase == 0):
+				reload[i] -= dt
+			if state == St.SKIRMISH and foe:
+				if sk_phase == 1: na = 7.0 if feint or reload[i] > 0.0 else A_PISTOL
+				elif sk_phase == 2 and reload[i] > 0.0: na = A_PISTOL
+				elif sk_phase == 2:
+					na = A_PISTOL
+					look_dir = (foe.anchor - p).normalized()
+					fire_at[i] -= dt
+					if fire_at[i] <= 0.0:
+						reload[i] = Config.PISTOL_RELOAD * randf_range(0.7, 1.2)
+						battle.pistol(self, i, p, look_dir)
+						if foe == null or foe.gone: break
+			elif state == St.CHARGE:
+				na = A_MELEE if not cavalry else 7.0
+			elif kind == Kind.INF:
+				var rl := reload[i]
+				var rk := s % ranks
+				var firing := rk < Config.RANKS_FIRING
+				if rl > 0.0:
+					if l < 2.0:
+						rl -= rate * (0.8 + 0.4 * skill[i])
+						if still:
+							na = A_KNEEL if rk == 0 and (can_shoot or a == A_KNEEL) else A_RELOAD
+					reload[i] = rl
+					if rl <= 0.0 and a == A_KNEEL: na = A_RISE
+					if rl <= 0.0 and auto and firing and not by_rank:
+						fire_at[i] = randf_range(0.8, 2.6)
+				elif fire_at[i] > 0.0:
+					if (can_shoot or volley_wait > 0.0) and l < 2.5:
+						var ft := fire_at[i] - dt
+						if rk == 1 and ft < 0.3:
+							# never fire into the back of a man who is still standing
+							var fm := man_at[s - 1]
+							if fm >= 0 and fm < n and anim[fm] != A_KNEEL: ft = 0.3
+						fire_at[i] = ft
+						if ft < 0.75:
+							na = A_AIM
+							var td := (tpos - p).normalized()
+							if td.dot(look_dir) > 0.35: look_dir = td
+							else: ft = 1.0; fire_at[i] = 0.8; na = A_IDLE
+						if ft <= 0.0:
+							fire_at[i] = 0.0
+							reload[i] = Config.RELOAD_TIME * randf_range(0.8, 1.25)
+							na = A_KNEEL if rk == 0 else A_RELOAD
+							ag = 0.0
+							a = na
+							battle.shoot(self, i, p, look_dir)
+					else:
+						fire_at[i] = 0.0
+				elif auto and firing and not by_rank:
+					fire_at[i] = randf_range(0.8, 2.0)
+				if rk == 0 and rl <= 0.0 and fire_at[i] <= 0.0 and by_rank and (fire_phase == 2 or (fire_phase == 1 and fire_t > 1.8)):
+					na = A_KNEEL   # loaded already, but out of the second rank's way
+				elif a == A_KNEEL and na == A_IDLE: na = A_RISE
+				if a == A_RISE and ag < 0.45 and na == A_IDLE: na = A_RISE
+			elif kind == Kind.ART and still and reload[i] >= 0.0:
+				na = A_RELOAD if i % 3 == 0 and target else A_IDLE
+		if na != a: ag = 0.0
+		anim[i] = na
+		age[i] = ag
+		var v := V[i].lerp(want, 0.45)
+		if v.length_squared() < 0.004: v = Vector2.ZERO
+		p += v * dt
+		var fc := F[i].lerp(look_dir, 0.35).normalized()
+		if fc == Vector2.ZERO: fc = look_dir if look_dir != Vector2.ZERO else face
+		P[i] = p
+		V[i] = v
+		F[i] = fc
+		csum += p
+		# ground height, read straight from the table for speed
+		var gx := clampf((p.x + 400.0) * 0.25, 0.0, 199.99)
+		var gz := clampf((p.y + 400.0) * 0.25, 0.0, 199.99)
+		var ix := int(gx)
+		var iz := int(gz)
+		gx -= ix
+		gz -= iz
+		var q := iz * 201 + ix
+		var h0 := ground[q] + (ground[q + 1] - ground[q]) * gx
+		var h1 := ground[q + 201] + (ground[q + 202] - ground[q + 201]) * gx
+		var y := h0 + (h1 - h0) * gz
+		if split and coat[i] == 1:
+			var c := n2 * 16
+			n2 += 1
+			B2[c] = -fc.y; B2[c + 2] = -fc.x; B2[c + 3] = p.x
+			B2[c + 5] = height[i]; B2[c + 7] = y
+			B2[c + 8] = fc.x; B2[c + 10] = -fc.y; B2[c + 11] = p.y
+			B2[c + 12] = na; B2[c + 13] = minf(ag, 60.0); B2[c + 14] = v.x; B2[c + 15] = v.y
+		else:
+			var b := n1 * 16
+			n1 += 1
+			B[b] = -fc.y; B[b + 2] = -fc.x; B[b + 3] = p.x
+			B[b + 5] = height[i]; B[b + 7] = y
+			B[b + 8] = fc.x; B[b + 10] = -fc.y; B[b + 11] = p.y
+			B[b + 12] = na; B[b + 13] = minf(ag, 60.0); B[b + 14] = v.x; B[b + 15] = v.y
+		i += 1
+	pos = P
+	vel = V
+	mface = F
+	buf = B
+	buf2 = B2
+	if n == 0:
+		return
+	if routed:
+		anchor = csum / n
+		if absf(anchor.y) > 330.0 or absf(anchor.x) > 380.0:
+			gone = true
+			visible = false
+			return
+	mm.buffer = buf
+	mm.visible_instance_count = n1
+	if split:
+		mm2.buffer = buf2
+		mm2.visible_instance_count = n2
+		mat2.set_shader_parameter("dts", 0.0)
+	tick_time = battle.time
+	mat.set_shader_parameter("dts", 0.0)
+	if kind == Kind.ART:
+		_guns(dt)
+
+## Chance that a single blow kills.
+func _blow(i: int, o: int) -> float:
+	var c := 0.13 * skill[i] / foe.skill[o]
+	if kind == Kind.CAV:
+		if foe.kind == Kind.CAV: c = 0.16
+		elif foe.form == Form.SQUARE: c = 0.03
+		else: c = Config.SABRE_KILL
+	elif foe.kind == Kind.CAV:
+		c = 0.22 if form == Form.SQUARE else 0.08
+	if foe.kind == Kind.ART: c = 0.4
+	if morale < Config.WAVERING: c *= 0.7
+	return c
+
+# ---------------------------------------------------------------- cannons
+
+func _guns(dt: float) -> void:
+	setup_t = maxf(0.0, setup_t - dt)
+	var crewed := ceili(n / float(Config.CREW_PER_GUN))
+	for i in guns.size():
+		var g := guns[i]
+		var want := gun_slot(i)
+		if state == St.ROUT: want = g.pos
+		g.pos += ((want - g.pos) as Vector2).limit_length(Config.GUN_MOVE * 1.6 * dt)
+		g.kick = maxf(0.0, g.kick - dt * 0.7)
+		var gf := face
+		if target and state == St.HOLD:
+			gf = ((aim_at() - g.pos) as Vector2).normalized()
+			if gf.dot(face) < 0.5: gf = face
+		g.face = (g.face as Vector2).lerp(gf, 0.08).normalized()
+		if i < crewed and state != St.ROUT:
+			g.reload -= dt * (1.0 if morale > Config.SHAKEN else 0.75) * clampf(n / float(guns.size() * 4), 0.4, 1.0)
+		if g.reload <= 0.0 and state == St.HOLD and setup_t <= 0.0 and i < crewed and not hold_fire:
+			if aim_point != Vector2.INF or (target and target.active()):
+				if gf.dot((aim_at() - g.pos).normalized()) > 0.9 and battle.fire_cannon(self, g):
+					g.reload = Config.CANNON_RELOAD * randf_range(0.85, 1.2)
+					g.kick = 1.0
+		var gp: Vector2 = g.pos - g.face * g.kick * 1.1
+		var f: Vector2 = g.face
+		gun_mm.set_instance_transform(i, Transform3D(Basis(Vector3(-f.y, 0, f.x), Vector3.UP, Vector3(-f.x, 0, -f.y)), Terrain.v3(gp)))
+		gun_mm.set_instance_custom_data(i, Color(0, 9, 0, 0))
+
+func aim_at() -> Vector2:
+	if aim_point != Vector2.INF:
+		return aim_point
+	return target.anchor if target else anchor + face * 100.0
+
+# ---------------------------------------------------------------- per frame visuals
+
+func frame(now: float) -> void:
+	if gone:
+		return
+	var dts := clampf(now - tick_time, 0.0, 0.12)
+	mat.set_shader_parameter("dts", dts)
+	mat.set_shader_parameter("now", now)
+	if mat2: mat2.set_shader_parameter("dts", dts)
+	if bearer < n:
+		var p := pos[bearer] + vel[bearer] * dts
+		var down := flag_down > 0.0
+		flag.position = Terrain.v3(p, 0.2 if down else (1.6 if kind == Kind.CAV else 0.9))
+		flag.rotation.z = lerpf(flag.rotation.z, 1.45 if down else 0.0, 0.1)
+		if ack.visible:
+			ack.position = Terrain.v3(p + right() * 0.6, 0.9)
+			ack.rotation.z = sin(now * 7.0) * 0.6
+	var sp := 0.0
+	if state == St.MOVE: sp = top_speed()
+	elif state in [St.FLANK, St.GUARD, St.SKIRMISH]: sp = drive.length()
+	elif state == St.CHARGE: sp = Config.CAV_CHARGE if kind == Kind.CAV else Config.RUN
+	var op := to_world(Vector2(half_w + 1.6, -0.5))
+	if state == St.ROUT and n > 0:
+		op = pos[0] + mface[0]
+		sp = Config.RUN
+	if form == Form.SQUARE: op = anchor
+	# he looks at whatever worries him most
+	var eye := face
+	if watch and not watch.gone and state in [St.HOLD, St.GUARD]:
+		eye = (watch.anchor - op).normalized()
+	officer_fig.place(op, eye if state != St.ROUT else face, 5.0 if state == St.ROUT else 0.0, 3.0, sp)
+	(officer_fig.material_override as ShaderMaterial).set_shader_parameter("dts", 0.0)
+
+func flag_top() -> Vector3:
+	return Terrain.v3(pos[bearer] if bearer < n else anchor, 4.6)

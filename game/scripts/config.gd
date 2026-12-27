@@ -1,0 +1,108 @@
+class_name Config
+## All the balance numbers in one place. Change them and press Play.
+
+const MEN_PER_UNIT := 120     # infantry, 140 at most
+const RIDERS_PER_UNIT := 40   # cavalry, 140 at most
+const GUNS_PER_BATTERY := 4
+const CREW_PER_GUN := 6
+
+# graphics: raise DETAIL for sharper models further away, lower it for more speed
+const DETAIL := 1.0
+const LOD_DISTANCE := [13.0, 42.0, 110.0]
+
+# deployment: the box you may place troops in (x, z, width, depth). The enemy's is mirrored.
+const ZONE := Rect2(-270, 50, 540, 240)
+
+# speeds, metres per second
+const WALK := 2.6
+const RUN := 4.6
+const CAV_TROT := 5.5
+const CAV_CHARGE := 11.0
+const GUN_MOVE := 2.0
+
+# muskets
+const MUSKET_RANGE := 100.0
+# chance that a shot hits, by distance: deadly at 25 m, fair at 50 m, very poor at 100 m
+const AIM_METRES := [0.0, 25.0, 50.0, 75.0, 100.0, 130.0]
+const AIM_CHANCE := [0.42, 0.28, 0.10, 0.045, 0.015, 0.0]
+const RELOAD_TIME := 10.0
+const RANKS_FIRING := 2       # front rank fires and kneels, second fires over it, the rest wait
+
+# cannons
+const CANNON_RANGE := 430.0
+const CANISTER_RANGE := 100.0
+const CANNON_RELOAD := 17.0
+const BALL_MAX_HITS := 4
+const CANISTER_HITS := 0.24     # chance per pellet, 24 pellets
+const BALL_SPEED := 125.0
+
+# cavalry against infantry
+const CHARGE_FEAR := 1.6       # morale per second while a charge is coming at you
+const CHARGE_SHOCK := 6.0      # morale lost at impact, head-on
+const CHARGE_FLANK := 16.0     # extra when hit in the side or rear
+const SABRE_KILL := 0.26       # chance that a rider's blow kills
+
+# cavalry skirmishing: ride in, empty the pistols, ride out, reload
+const PISTOL_RANGE := 50.0
+const PISTOL_HIT := 0.11
+const PISTOL_RELOAD := 14.0
+const SKIRMISH_NEAR := 150.0   # they line up and reload this far away
+const MOVING_TARGET := 0.45    # galloping horsemen are this much harder to hit
+
+# the general can be hurt
+const GENERAL_DOWN := 35.0     # seconds until the second-in-command takes over
+const GENERAL_SHOCK := 8.0     # morale every unit loses at once when he falls
+const LEADERLESS := 0.42       # and per second for as long as nobody commands
+const GENERAL_SCREENED := 0.3  # how exposed he is behind a line of his own men
+
+# fallen men who are still moving
+const WOUNDED := 0.35
+
+# orders in paces, and officers who think for themselves
+const PACE := 0.75             # metres
+const PACES := [10, 25, 50, 75]
+const OFFICER_SIGHT := 260.0   # how far an officer looks for threats
+const OFFICER_WHEEL := 0.16    # radians per second when a line turns on its own officer's word
+const OFFICER_NOTICE := {steady = 2.5, cautious = 3.5, reckless = 1.8} # seconds before he acts
+const TURN_GAIN := 0.35        # he only turns if it makes his position this much safer
+const ATTACK_RANGE := 45.0     # an attacking line halts here and opens fire
+const RIDER_AFTER := 10.0      # seconds a flag order may be stuck before a rider goes instead
+const FACING_LOCK := 20.0      # after your Face order he leaves the facing alone this long
+const FLANK_WIDTH := 45.0      # how wide cavalry swings around a unit
+const GUARD_REACH := 190.0     # guarding cavalry goes for enemy cavalry inside this
+
+# morale (0..100)
+const SHAKEN := 60.0
+const WAVERING := 35.0
+const ROUTING := 14.0
+const RALLY_AT := 42.0
+const LOSS_DRAIN := 0.72      # morale lost per man
+const FLANK_MULT := 1.8       # hits from the side or rear hurt morale more
+const CANNON_MULT := 1.6
+const GENERAL_RADIUS := 50.0
+const GENERAL_REGEN := 1.3
+const SPEECH_RADIUS := 100.0
+const SPEECH_BOOST := 18.0
+const SPEECH_COOLDOWN := 50.0
+
+# smoke and wind
+const SMOKE := 1.0             # amount of smoke you see, lower it if the game runs slowly
+const SMOKE_LIFE := 30.0       # seconds before a puff is gone
+const WIND_MIN := 0.9          # metres per second
+const WIND_MAX := 2.4
+const CANNON_PUFFS := 26
+
+# flag signals
+const VOICE_RANGE := 45.0     # inside this you just shout
+const FLAG_RANGE := 430.0
+const T_YOUR_FLAG := 1.5      # seconds your flagman needs
+const T_POST := 1.3           # seconds the central post needs per order
+const T_ACK := 0.9            # seconds a unit needs to answer
+const SMOKE_BLOCK := 0.8       # how much smoke a signal can pass through
+const RIDER_SPEED := 13.0
+
+static func aim_chance(d: float) -> float:
+	for i in range(1, AIM_METRES.size()):
+		if d <= AIM_METRES[i]:
+			return lerpf(AIM_CHANCE[i - 1], AIM_CHANCE[i], (d - AIM_METRES[i - 1]) / (AIM_METRES[i] - AIM_METRES[i - 1]))
+	return 0.0

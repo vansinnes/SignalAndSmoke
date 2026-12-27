@@ -1,0 +1,473 @@
+class_name Player extends Node3D
+## Camera, riding, choosing units and giving orders.
+
+# The order wheel: hold Q, push the mouse towards an order, let go. Clockwise from the top.
+const WHEEL := [["attack", "Attack"], ["flank", "Flank"], ["skirmish", "Skirmish"], ["counter", "Counter-flank"],
+	["back", "Fall back"], ["stand", "Hold position"], ["reserve", "Call reserves"], ["goto", "Move here"]]
+# F opens the drill book, for those who want to do the officers' work themselves.
+const DRILL := [["p10", "Forward 10 paces"], ["p25", "Forward 25 paces"], ["p50", "Forward 50 paces"], ["p75", "Forward 75 paces"], ["face", "Face where I look"],
+	["line", "Form line"], ["column", "Form column"], ["square", "Form square"], ["volley", "Fire a volley"], ["fire", "Hold fire / fire at will"]]
+var battle: Battle
+var cam: Camera3D
+var yaw := 0.0
+var pitch := -0.22
+var dist := 7.5
+var fov := 68.0
+var shake := 0.0
+var selected: Array[Unit] = []
+var look_at_ground := Vector2.ZERO
+var ghost: MeshInstance3D
+var im: ImmediateMesh
+var looked_man := ""
+var man_t := 0.0
+var orbit := 0.0
+var last_us := 0
+var fly := Vector2.ZERO     # where the view hangs while you are down
+var deploy: Deploy
+var drill := false         # drill book open
+var q_down := false
+var q_t := 0.0
+var wheel := false         # order wheel open
+var wheel_v := Vector2.ZERO
+
+func setup(b: Battle) -> void:
+	battle = b
+	deploy = Deploy.new()
+	add_child(deploy)
+	deploy.setup(b, self)
+	cam = Camera3D.new()
+	cam.far = 2500.0
+	cam.near = 0.15
+	add_child(cam)
+	cam.make_current()
+	im = ImmediateMesh.new()
+	ghost = MeshInstance3D.new()
+	ghost.mesh = im
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.vertex_color_use_as_albedo = true
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	ghost.material_override = m
+	ghost.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(ghost)
+
+func start() -> void:
+	if not battle.begun:
+		battle.deploying = true
+		deploy.open()
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		return
+	battle.running = true
+	battle.set_speed()
+	if not battle.sfx.wind.playing: battle.sfx.start_loops()
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+func _unhandled_input(e: InputEvent) -> void:
+	if battle.deploying:
+		deploy.input(e)
+		return
+	if e is InputEventMouseMotion and wheel:
+		wheel_v = (wheel_v + e.relative).limit_length(150.0)
+	elif e is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		var k := 0.0025 * fov / 68.0
+		yaw -= e.relative.x * k
+		pitch = clampf(pitch - e.relative.y * k, -1.2, 0.5)
+	elif e is InputEventMouseButton and e.pressed:
+		if not battle.running:
+			if e.button_index == MOUSE_BUTTON_LEFT:
+				if battle.over:
+					Engine.time_scale = 1.0
+					get_tree().reload_current_scene()
+				else: start()
+		elif e.button_index == MOUSE_BUTTON_LEFT:
+			if not battle.frozen: battle.generals[0].slash()
+		elif e.button_index == MOUSE_BUTTON_WHEEL_UP: dist = maxf(4.0, dist - 0.8)
+		elif e.button_index == MOUSE_BUTTON_WHEEL_DOWN: dist = minf(16.0, dist + 0.8)
+	elif e is InputEventKey and e.pressed and not e.echo:
+		_key(e)
+	elif e is InputEventKey and not e.pressed and (e.physical_keycode if e.physical_keycode != 0 else e.keycode) == KEY_Q and q_down:
+		_let_go(e.ctrl_pressed)
+
+func _key(e: InputEventKey) -> void:
+	var k := e.physical_keycode if e.physical_keycode != 0 else e.keycode
+	if k == KEY_ESCAPE:
+		if drill and battle.running:
+			drill = false
+		elif battle.running:
+			battle.running = false
+			battle.frozen = false
+			_shut_wheel()
+			battle.set_speed()
+			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		elif not battle.over:
+			start()
+		return
+	if not battle.running:
+		return
+	if k == KEY_SPACE:
+		battle.frozen = not battle.frozen
+		battle.set_speed()
+		return
+	if k == KEY_TAB:
+		battle.slow = not battle.slow
+		battle.set_speed()
+		return
+	if k == KEY_Q:
+		q_down = true
+		q_t = 0.0
+	elif k == KEY_F:
+		if selected.is_empty(): _pick_looked()
+		drill = not drill and not selected.is_empty()
+	elif drill and k >= KEY_0 and k <= KEY_9:
+		order(DRILL[posmod(k - KEY_1, 10)][0], e.ctrl_pressed)
+		drill = false
+	elif k >= KEY_0 and k <= KEY_9:
+		pick(k - KEY_0, e.ctrl_pressed)
+	elif k == KEY_E and not battle.frozen:
+		var g := battle.generals[0]
+		if g.speech():
+			battle.hud.log_line("You wave your hat and call to the men! %d units cheer" % g.saluted, Color(1, 0.85, 0.4))
+	elif k == KEY_M:
+		battle.nets[0].move_post(look_at_ground)
+		battle.hud.log_line("The signal post packs up and moves", Color(1, 0.93, 0.75))
+
+func _open_wheel() -> void:
+	if selected.is_empty(): _pick_looked()
+	if selected.is_empty():
+		battle.hud.log_line("Choose a unit first: 1-9, or look at one and tap Q", Color(1, 0.8, 0.5))
+		q_down = false
+		return
+	wheel = true
+	drill = false
+	wheel_v = Vector2.ZERO
+	battle.choosing = true
+	battle.set_speed()
+
+func _shut_wheel() -> void:
+	q_down = false
+	wheel = false
+	battle.choosing = false
+	battle.set_speed()
+
+## Which slice the mouse is pushed towards, or -1 near the middle.
+func slice() -> int:
+	if not wheel or wheel_v.length() < 38.0:
+		return -1
+	return posmod(roundi((wheel_v.angle() + PI * 0.5) / (TAU / WHEEL.size())), WHEEL.size())
+
+func _let_go(rider: bool) -> void:
+	var k := slice()
+	var was := wheel
+	_shut_wheel()
+	if was and k >= 0: order(WHEEL[k][0], rider)
+	elif not was: _pick_looked()   # a quick tap chooses the unit you look at
+
+static func can_do(u: Unit, type: String) -> bool:
+	match type:
+		"flank", "counter": return u.kind != Unit.Kind.ART
+		"skirmish": return u.kind == Unit.Kind.CAV
+		"reserve": return u.kind == Unit.Kind.INF and not u.is_reserve
+	return true
+
+func pick(num: int, add: bool) -> void:
+	if not add:
+		selected.clear()
+	for u in battle.units:
+		if u.side == 0 and not u.gone and (u.key == num or (num == 0 and u.key <= 5)):
+			if u in selected and add: selected.erase(u)
+			elif not u in selected: selected.append(u)
+
+func _pick_looked() -> void:
+	var best: Unit
+	var bd := 0.2
+	var f := -cam.global_basis.z
+	for u in battle.units:
+		if u.side == 0 and not u.gone:
+			var a := f.angle_to(Terrain.v3(u.anchor, 1.5) - cam.global_position)
+			if a < bd:
+				bd = a
+				best = u
+	if best:
+		selected = [best]
+
+func cam_dir() -> Vector2:
+	return Vector2(-sin(yaw), -cos(yaw))
+
+## Where each selected unit would stand if told to march to the point you look at.
+func layout(at: Vector2, f: Vector2) -> Dictionary:
+	var r := Vector2(-f.y, f.x)
+	var us := selected.duplicate()
+	us.sort_custom(func(a: Unit, b: Unit) -> bool: return a.anchor.dot(r) < b.anchor.dot(r))
+	var total := 0.0
+	for u: Unit in us:
+		total += u.half_w * 2.0 + 7.0
+	var x := -total * 0.5
+	var out := {}
+	for u: Unit in us:
+		x += u.half_w + 3.5
+		out[u] = {at = (at + r * x).clamp(Vector2(-350, -300), Vector2(350, 300)), face = f}
+		x += u.half_w + 3.5
+	return out
+
+func order(type: String, rider := false) -> void:
+	selected = selected.filter(func(u: Unit) -> bool: return not u.gone)
+	if selected.is_empty():
+		battle.hud.log_line("Choose a unit first (1-9)", Color(1, 0.8, 0.5))
+		return
+	var net := battle.nets[0]
+	if not battle.generals[0].up():
+		return
+	var data := {}
+	var to: Array = selected
+	if type.begins_with("p") and type.substr(1).is_valid_int():
+		for u in selected: data[u] = {paces = int(type.substr(1))}
+		type = "forward"
+	if type == "fire":
+		type = "free" if selected[0].hold_fire else "hold"
+	to = selected.filter(func(u: Unit) -> bool: return can_do(u, type))
+	if to.is_empty():
+		battle.hud.log_line("Those units can't do that", Color(1, 0.8, 0.5))
+		return
+	match type:
+		"attack", "flank", "skirmish":
+			var t := looked_enemy()
+			var guns := {}
+			for u: Unit in to:
+				if u.kind == Unit.Kind.ART: guns[u] = {foe = t, at = Vector2.INF if t else look_at_ground}
+				else: data[u] = {foe = _share_out(u, t, to.size()), at = u.anchor}
+			if not guns.is_empty(): net.send(guns.keys(), "target", guns, rider)
+			if not data.is_empty(): net.send(data.keys(), type, data, rider)
+			return
+		"goto":
+			data = layout(look_at_ground, cam_dir())
+		"face":
+			for u in selected: data[u] = {face = cam_dir()}
+		"charge":
+			var f := battle.nearest_enemy_of_side(0, look_at_ground, 60.0)
+			for u in selected: data[u] = {foe = f, at = u.anchor + u.face * 60.0}
+		"target":
+			for u in selected:
+				if u.kind == Unit.Kind.ART:
+					# aiming at your own feet returns the guns to free targeting
+					data[u] = {at = look_at_ground if look_at_ground.distance_to(u.anchor) > 60.0 else Vector2.INF}
+			if data.is_empty():
+				battle.hud.log_line("Only the battery (8) can bombard", Color(1, 0.8, 0.5))
+				return
+			net.send(data.keys(), type, data, rider)
+			return
+		"reserve":
+			_call_reserves(rider)
+			return
+	net.send(to, type, data, rider)
+
+## The enemy unit under the crosshair, or null to let the officers choose.
+func looked_enemy() -> Unit:
+	var best: Unit
+	var bd := 0.09
+	var f := -cam.global_basis.z
+	for u in battle.units:
+		if u.side == 1 and u.active():
+			var to_u := Terrain.v3(u.anchor, 1.5) - cam.global_position
+			var a := f.angle_to(to_u) - atan(u.half_w * 0.6 / maxf(to_u.length(), 1.0))
+			if a < bd:
+				bd = a
+				best = u
+	return best if best else battle.nearest_enemy_of_side(0, look_at_ground, 45.0)
+
+## Several companies sent at one enemy also take on his neighbours, each the one in front of it.
+func _share_out(u: Unit, t: Unit, count: int) -> Unit:
+	if t == null or count < 2 or u.kind != Unit.Kind.INF:
+		return t
+	var best := t
+	var bs := 1e9
+	for e in battle.units:
+		if e.side == 1 and e.active() and e.kind == Unit.Kind.INF and e.anchor.distance_to(t.anchor) < 60.0 * count:
+			var s := absf((e.anchor - u.anchor).dot(u.right())) + e.anchor.distance_to(t.anchor) * 0.3
+			if s < bs:
+				bs = s
+				best = e
+	return best
+
+func _call_reserves(rider: bool) -> void:
+	var used := {}
+	for t in selected:
+		if t.kind != Unit.Kind.INF or t.is_reserve or t.n >= Config.MEN_PER_UNIT - 3:
+			continue
+		var best: Unit
+		for r in battle.units:
+			if r.side == 0 and r.is_reserve and r.active() and r.n - int(used.get(r, 0)) > 5:
+				if best == null or r.anchor.distance_to(t.anchor) < best.anchor.distance_to(t.anchor):
+					best = r
+		if best == null:
+			battle.hud.log_line("There are no reserves left", Color(1, 0.8, 0.5))
+			return
+		used[best] = int(used.get(best, 0)) + Config.MEN_PER_UNIT - t.n
+		battle.nets[0].send([best], "reserve", {best: {to = t}}, rider)
+	if used.is_empty():
+		battle.hud.log_line("Choose an infantry company that has lost men", Color(1, 0.8, 0.5))
+
+func _process(scaled: float) -> void:
+	# the camera keeps its own time, so you can look around while the battle stands still
+	var now_us := Time.get_ticks_usec()
+	var dt := clampf((now_us - last_us) / 1000000.0, 0.0, 0.1) if last_us > 0 and Engine.time_scale < 1.0 else scaled
+	last_us = now_us
+	var g := battle.generals[0]
+	if battle.deploying:
+		deploy.frame(dt)
+		return
+	if not battle.running and battle.time == 0.0:
+		orbit += dt * 0.05
+		var c := Vector2(sin(orbit + 0.5) * 60.0, 150.0 + cos(orbit) * 10.0)
+		cam.position = Terrain.v3(c, 6.0)
+		cam.look_at(Terrain.v3(Vector2(0, 95), 1.0))
+		return
+	if q_down and not wheel:
+		q_t += dt
+		if q_t > 0.16: _open_wheel()
+	if battle.running:
+		var mv := Vector2(float(Input.is_physical_key_pressed(KEY_D)) - float(Input.is_physical_key_pressed(KEY_A)),
+			float(Input.is_physical_key_pressed(KEY_W)) - float(Input.is_physical_key_pressed(KEY_S)))
+		var f := cam_dir()
+		g.wish = (f * mv.y + Vector2(-f.y, f.x) * mv.x).normalized() if mv != Vector2.ZERO else Vector2.ZERO
+		g.gallop = Input.is_physical_key_pressed(KEY_SHIFT)
+		if not g.up() and not battle.frozen:
+			fly = (fly + g.wish * (45.0 if g.gallop else 22.0) * dt).clamp(Vector2(-350, -300), Vector2(350, 300))
+	var zoom := Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT) and battle.running
+	fov = lerpf(fov, 16.0 if zoom else 68.0 + g.speed * 0.6, 1.0 - exp(-dt * 12.0))
+	cam.fov = fov
+	shake = maxf(0.0, shake - dt)
+	var focus := Terrain.v3(g.pos if g.up() else fly, 3.0)
+	var b := Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, pitch)
+	var back := b * Vector3(0.0 if zoom else 1.1, 0.0, 0.0 if zoom else dist)
+	var cp := focus + back
+	cp.y = maxf(cp.y, Terrain.at(cp.x, cp.z) + 0.8)
+	cam.position = cp + Vector3(randf() - 0.5, randf() - 0.5, 0) * shake
+	cam.basis = b
+	g.fig.visible = not zoom
+	var hit := Terrain.raycast(cam.position, -b.z)
+	if hit == Vector3.INF:
+		look_at_ground = g.pos + cam_dir() * 250.0
+	else:
+		look_at_ground = Vector2(hit.x, hit.z)
+	look_at_ground = look_at_ground.clamp(Vector2(-350, -300), Vector2(350, 300))
+	man_t -= dt
+	if man_t <= 0.0:
+		man_t = 0.15
+		_find_man()
+	_draw_ghost()
+
+func _find_man() -> void:
+	looked_man = ""
+	var o := cam.position
+	var f := -cam.basis.z
+	var best := 0.9
+	for u in battle.units:
+		if u.gone or u.anchor.distance_to(battle.generals[0].pos) > (150.0 if fov < 30.0 else 50.0):
+			continue
+		for i in u.n:
+			var p := Vector3(u.pos[i].x, 0, u.pos[i].y)
+			var rough := p - o
+			rough.y = 0
+			var l := rough.length()
+			if l < 2.0 or l > (110.0 if fov < 30.0 else 26.0) or rough.dot(Vector3(f.x, 0, f.z)) < l * 0.85:
+				continue
+			p.y = Terrain.at(p.x, p.z) + 1.3
+			var d := p - o
+			var off := d.cross(f).length()
+			if off + l * 0.01 < best:
+				best = off + l * 0.01
+				looked_man = Names.describe(u, i)
+
+func _draw_ghost() -> void:
+	im.clear_surfaces()
+	if not battle.running:
+		return
+	im.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
+	var gold := Color(1, 0.85, 0.35, 0.75)
+	if not selected.is_empty():
+		var f := cam_dir()
+		var k := slice()
+		var want: String = WHEEL[k][0] if k >= 0 else ""
+		var foe := looked_enemy()
+		var red := Color(1, 0.35, 0.25, 0.8)
+		if want == "goto":
+			var lay := layout(look_at_ground, f)
+			for u: Unit in lay:
+				if not u.gone: _rect(lay[u].at, f, u.half_w, maxf(u.half_d, 1.0), gold)
+		if foe and want in ["", "attack", "flank", "skirmish"]:
+			_rect(foe.anchor - foe.face * foe.half_d, foe.face, foe.half_w + 1.0, foe.half_d + 1.5, red)
+		for u in selected:
+			if u.gone: continue
+			_rect(u.anchor - u.face * (u.half_d if u.form != Unit.Form.SQUARE else 0.0), u.face, u.half_w + 0.8, u.half_d + 1.2, Color(0.5, 0.9, 1, 0.6))
+			if foe and want in ["attack", "skirmish"] and can_do(u, want):
+				_strip(u.anchor, _share_out(u, foe, selected.size()).anchor, red, 0.25)
+			elif foe and want == "flank" and can_do(u, want):
+				var sd := 1.0 if (u.anchor - foe.anchor).dot(foe.right()) >= 0.0 else -1.0
+				var wide := foe.half_w + Config.FLANK_WIDTH
+				var p1 := foe.anchor + foe.right() * sd * (wide + 20.0) + foe.face * 45.0
+				_strip(u.anchor, p1, red, 0.25)
+				_strip(p1, foe.anchor + foe.right() * sd * wide, red, 0.25)
+				_strip(foe.anchor + foe.right() * sd * wide, foe.anchor + foe.right() * sd * foe.half_w, red, 0.25)
+			if drill:
+				for i in Config.PACES.size():
+					var c: Vector2 = u.anchor + u.face * float(Config.PACES[i]) * Config.PACE
+					_strip(c - u.right() * u.half_w, c + u.right() * u.half_w, Color(1, 0.85, 0.35, 0.95 - 0.12 * i), 0.3)
+			elif u.kind == Unit.Kind.INF and u.state != Unit.St.ROUT and u.form != Unit.Form.SQUARE:
+				# how far your muskets reach: deadly, fair, very poor
+				for q: Array in [[25.0, Color(1, 0.3, 0.2, 0.75)], [50.0, Color(1, 0.65, 0.2, 0.6)], [100.0, Color(1, 1, 0.9, 0.35)]]:
+					var m: Vector2 = u.anchor + u.face * q[0]
+					_strip(m - u.right() * u.half_w, m + u.right() * u.half_w, q[1], 0.22)
+	var gen := battle.generals[0]
+	if gen.ring > 0.0:
+		var last := gen.pos + Vector2(Config.SPEECH_RADIUS, 0)
+		for i in range(1, 49):
+			var p := gen.pos + Vector2.from_angle(TAU * i / 48.0) * Config.SPEECH_RADIUS
+			_strip(last, p, Color(1, 0.85, 0.35, minf(gen.ring, 1.0) * 0.9), 0.4)
+			last = p
+	# the invisible thread between your flagman and the post
+	var net := battle.nets[0]
+	if net.msgs.any(func(m: Dictionary) -> bool: return m.stage == 0):
+		_beam(battle.generals[0].flag_top(), net.top(), Color(0.5, 1, 0.5, 0.7) if net.link_reason == "" else Color(1, 0.25, 0.2, 0.7))
+	for m: Dictionary in net.msgs:
+		if m.stage == 2:
+			for u: Unit in m.to:
+				_beam(net.top(), u.flag_top(), Color(0.5, 1, 0.5, 0.7) if m.to[u].why == "" else Color(1, 0.25, 0.2, 0.7))
+	_strip(Vector2(0, -900), Vector2(0, -900.1), Color(0, 0, 0, 0)) # keeps the surface non-empty
+	im.surface_end()
+
+func _strip(a: Vector2, b: Vector2, c: Color, thick := 0.12) -> void:
+	var n := maxi(1, int(a.distance_to(b) / 3.0))
+	var w := (b - a).normalized().orthogonal() * thick
+	for i in n:
+		var p := a.lerp(b, float(i) / n)
+		var q := a.lerp(b, float(i + 1) / n)
+		_quad(Terrain.v3(p - w, 0.15), Terrain.v3(p + w, 0.15), Terrain.v3(q - w, 0.15), Terrain.v3(q + w, 0.15), c)
+
+func _quad(a: Vector3, b: Vector3, c: Vector3, d: Vector3, col: Color) -> void:
+	for v: Vector3 in [a, b, c, b, d, c]:
+		im.surface_set_color(col)
+		im.surface_add_vertex(v)
+
+func _rect(c: Vector2, f: Vector2, hw: float, hd: float, col: Color) -> void:
+	var r := Vector2(-f.y, f.x)
+	var a := c - r * hw + f * hd
+	var b := c + r * hw + f * hd
+	var d := c + r * hw - f * hd
+	var e := c - r * hw - f * hd
+	_strip(a, b, col)
+	_strip(b, d, col)
+	_strip(d, e, col)
+	_strip(e, a, col)
+	_strip(a.lerp(b, 0.5) - r * 1.5, a.lerp(b, 0.5) + f * 2.5, col)
+	_strip(a.lerp(b, 0.5) + r * 1.5, a.lerp(b, 0.5) + f * 2.5, col)
+
+func _beam(a: Vector3, b: Vector3, col: Color) -> void:
+	var n := maxi(2, int(a.distance_to(b) / 5.0))
+	a = a.move_toward(b, 6.0)
+	var ph := fposmod(battle.time * 1.6, 1.0)
+	for i in n:
+		var p := a.lerp(b, (i + ph) / n)
+		var q := a.lerp(b, minf((i + ph + 0.45) / n, 1.0))
+		var w := Vector3(0, clampf(p.distance_to(cam.position) * 0.0016, 0.012, 0.3), 0)
+		_quad(p - w, p + w, q - w, q + w, col)

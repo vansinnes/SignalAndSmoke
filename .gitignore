@@ -1,0 +1,10 @@
+# Godot rebuilds this by itself
+.godot/
+# finished builds belong under Releases, not here
+*.exe
+*.pck
+*.zip
+/build/
+# leftovers
+*.blend1
+__pycache__/

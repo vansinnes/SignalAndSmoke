@@ -1,0 +1,32 @@
+"""Builds signal_and_smoke_models.blend: one collection per model, one object per moving part."""
+import os, sys; from studio import *; import people as P, horse as H, props as A
+GAME = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "game")
+clean(); sc = bpy.context.scene
+INF = ["line", "grenadier", "light", "reserve", "gunner", "officer", "signalman"]; CAV = ["hussar", "dragoon", "general", "aide"]
+ROLE = {"officer": 1, "gunner": 2, "signalman": 3}
+jobs = []
+for n, s in enumerate(("fr", "co")):
+    for i, k in enumerate(INF): jobs.append((f"{k}_{s}", k, n, lambda k=k, n=n: P.infantry(k, n, 0), (i * 1.6, n * 3, 0)))
+    for i, k in enumerate(CAV): jobs.append((f"{k}_{s}", k, n, lambda k=k, n=n: H.mounted(k, n, 0), (13 + i * 2.6, n * 5, 0)))
+    jobs.append((f"finial_{s}", "general", n, lambda n=n: A.finial(0, n), (-2.0 - n, 0, 0)))
+jobs += [("cannon", "gunner", 0, lambda: A.cannon(0), (2, 9, 0)), ("cannonball", "gunner", 0, lambda: A.cannonball(0), (4.2, 9, 0)), ("ball_pile", "gunner", 0, lambda: A.ball_pile(0), (5, 9, 0)), ("tower", "signalman", 0, lambda: A.tower(0), (9, 11, 0))]
+jobs += [(f"tree_{k}", "tree", 0, lambda k=k: A.tree(k, 0), (15 + k * 6, 14, 0)) for k in range(3)]
+pals = {}
+for name, kind, nat, make, at in jobs:
+    m = make(); fix_normals(m); ao = ambient(m.v, m.f, m.part)
+    coll = bpy.data.collections.new(name); sc.collection.children.link(coll)
+    for part in sorted(set(m.part)):
+        fi = [i for i, p in enumerate(m.part) if p == part]; used = sorted({v for i in fi for v in m.f[i]}); ix = {v: j for j, v in enumerate(used)}
+        pn, piv = PARTS[part]
+        ob = mesh_obj(f"{name}.{pn}", [m.v[v] - V(*piv) for v in used], [[ix[v] for v in m.f[i]] for i in fi], [m.pal[i] for i in fi], palette(nat, kind), coll, [ao[v] for v in used])
+        ob["part"] = part; ob["pivot"] = [float(x) for x in piv]; ob.location = Vector(bl(piv)) + Vector(at)
+        if name.startswith("tree"): ob.data.shade_smooth()
+    coll["at"] = list(at)
+    print(name, len(m.f), flush=True)
+# colours for the game
+out = ["class_name Palettes", "## Uniform colours (linear RGB). Made by blender/make_blend.py", "const NAMES := %s" % str(PAL_NAMES).replace("'", '"'), "const DATA := {"]
+for kind in INF + CAV + ["tree"]:
+    for n, s in enumerate(("fr", "co")):
+        p = palette(n, kind); out.append('\t"%s_%s": [%s],' % (kind, s, ", ".join("Vector3(%.4f, %.4f, %.4f)" % tuple(srgb(p[c])) for c in PAL_NAMES)))
+open(os.path.join(GAME, "scripts", "palettes.gd"), "w").write("\n".join(out + ["}", ""]))
+bpy.ops.wm.save_as_mainfile(filepath=os.path.join(GAME, "blender", "signal_and_smoke_models.blend"), compress=True)
