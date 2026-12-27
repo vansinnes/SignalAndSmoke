@@ -60,6 +60,18 @@ Every battle gets a new field: grass plains, hill country or farmland. Press N w
   unit stands now, if you know of none).
 - Running, climbing and fighting tire men, and rest helps. The unit's card says "winded" and then "tired".
 
+## The weight of a cavalry charge
+- Riders keep their speed when they hit a formation. Men in the way are killed, thrown down or pushed aside. Thrown men get
+  up again after 2 to 4 seconds. Every man a rider hits costs him speed.
+- Heavy cavalry gets through a steady line, but pays for it in horses, and the line usually holds. Light cavalry is stopped in the first
+  ranks. From the side or rear, or against shaken men, both ride right through and the enemy often runs.
+- How deep they get depends on speed, slope, tired horses, a fence in front of the target, its ranks, its courage and
+  whether its muskets are loaded. A charge that starts too close, or goes through trees, has no weight.
+- Riders who get through gather about 50 m behind the enemy and need some seconds to form up again. Riders who are stuck
+  in a steady formation pull out by themselves after about 10 seconds.
+- A steady square still turns cavalry away. Heavy cavalry can break a shaken one, or one that is still forming.
+- The numbers are under `# cavalry impact` in `scripts/config.gd`.
+
 ## Seeing and hiding
 - You only see enemies that your own men or you can see. Hills and groves hide them, and hide your men from the enemy too.
 - Troops who stand still and hold their fire are only spotted from about 250 m, marching or firing ones from 420 m. In a

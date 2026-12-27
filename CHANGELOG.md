@@ -1,5 +1,13 @@
 # Patch notes
 
+## Next patch
+- **Charges have weight:** cavalry rides into and through the ranks. Men are killed, thrown to the ground or pushed aside, and the thrown ones get up again.
+- **Heavy cavalry** breaks through a steady line at a price. **Light cavalry** is stopped by one, but rides through from the side or rear.
+- **After the breakthrough** the riders gather behind the enemy and form up again. Riders who are stuck pull out by themselves.
+- **A line that is ridden through** needs 10 to 15 seconds to close its ranks, and doesn't fire until then.
+- **Cavalry against cavalry:** both sides ride through each other, then turn and fight. Heavy beats light.
+- **Squares:** heavy cavalry can break a shaken square, or one that is still forming.
+
 ## 27 December 2026: High Ground and Hidden Troops
 
 ### New
