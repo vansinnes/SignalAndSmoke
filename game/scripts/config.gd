@@ -129,6 +129,22 @@ const T_ACK := 0.9            # seconds a unit needs to answer
 const SMOKE_BLOCK := 0.8       # how much smoke a signal can pass through
 const RIDER_SPEED := 13.0
 
+# enemy general
+const GENERAL_STYLES := ["attacker", "careful", "schemer"]   # one is picked for each battle
+const GENERAL_FORMS_UP := {attacker = 50.0, careful = 100.0, schemer = 80.0}   # seconds before his line goes forward
+const GENERAL_KEEPS_HILL := 170.0     # a careful general on a good hill waits this long for you to come
+const GENERAL_GOOD_HILL := 2.5        # metres his line must look down on the approach for that
+const GENERAL_REMEMBERS := 60.0       # seconds he trusts the place where he last saw a unit
+const GENERAL_SPACING := 42.0         # metres from company to company in his line
+const GENERAL_BOUND := 45.0           # the line goes forward this far, then waits for the slowest
+const GENERAL_CONTACT := 125.0        # an enemy this near and the companies fight instead of marching
+const GENERAL_RECEIVES := {attacker = 25.0, careful = 60.0, schemer = 40.0}   # seconds he stands and shoots at an enemy who comes on
+const GENERAL_LIKES_FENCES := 0.8     # a company behind a fence is worth this many metres of height
+const GENERAL_GROVE_SAFE := 60.0      # men in a grove count as hidden from eyes further off than this
+const GENERAL_STEEP := 3.0            # metres uphill to a steady line that he would rather go round
+const GENERAL_RESERVE_HIDES := 0.3    # chance that the schemer hides a reserve company instead of dragoons
+const GENERAL_LATEST := 300.0         # seconds after which nobody waits any longer
+
 static func aim_chance(d: float) -> float:
 	for i in range(1, AIM_METRES.size()):
 		if d <= AIM_METRES[i]:
