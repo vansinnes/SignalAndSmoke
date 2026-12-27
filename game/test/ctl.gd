@@ -20,11 +20,16 @@ func _ready():
 	if vis:
 		press(KEY_Q, true); pl.q_t = 1.0; pl._process(0.02); push(Vector2(5, -120)); pl._process(0.02); await snap("c1")
 		press(KEY_Q, false); b.nets[0].cancel_all()
+		key(KEY_8); press(KEY_Q, true); pl.q_t = 1.0; pl._process(0.02); push(Vector2(110, 40)); pl._process(0.02); await snap("c2"); press(KEY_Q, false); b.nets[0].cancel_all()
+		key(KEY_6); press(KEY_Q, true); pl.q_t = 1.0; pl._process(0.02); push(Vector2(5, -120)); pl._process(0.02); await snap("c3"); press(KEY_Q, false); b.nets[0].cancel_all()
 	var names = []
 	for i in 8:
-		key(KEY_3); var a = -PI/2 + TAU * i / 8; b.nets[0].msgs.clear(); names.append(pl.WHEEL[wheel(Vector2.from_angle(a) * 100)][0])
-	ok("eight slices: %s" % [names], names == ["attack","flank","skirmish","counter","back","stand","reserve","goto"])
-	b.nets[0].msgs.clear(); key(KEY_3); wheel(Vector2(0, 3)); ok("letting go in the middle gives no order", b.nets[0].msgs.is_empty()); ok("time back to normal", Engine.time_scale == 1.0)
+		key(KEY_3); var a = -PI/2 + TAU * i / 8; b.nets[0].msgs.clear(); names.append(pl.slices[wheel(Vector2.from_angle(a) * 100)])
+	ok("infantry wheel: %s" % [names], names == pl.INF_WHEEL)
+	b.nets[0].msgs.clear(); for q in [[KEY_6, "CAV"], [KEY_8, "ART"], [KEY_9, "reserves"]]:
+		key(q[0]); print("INFO wheel ", q[1], ": ", pl.orders_for(pl.selected))
+	pl.pick(1, false); pl.pick(6, true); print("INFO wheel infantry+cavalry: ", pl.orders_for(pl.selected)); pl.pick(8, true); print("INFO wheel with guns too: ", pl.orders_for(pl.selected))
+	key(KEY_3); wheel(Vector2(0, 3)); ok("letting go in the middle gives no order", b.nets[0].msgs.is_empty()); ok("time back to normal", Engine.time_scale == 1.0)
 	press(KEY_Q, true); press(KEY_Q, false); ok("tap Q picks the unit looked at", pl.selected.size() == 1)
 	if vis: get_tree().quit(); return
 	# attack with one flick, officers do the rest
@@ -54,6 +59,27 @@ func _ready():
 			if u[5].sk_phase == 0: back.append(int(u[5].gap(u[12])))
 			ph = u[5].sk_phase
 	print("INFO skirmish: volleys from %s m, reloading at %s m; enemy lost %d, riders lost %d" % [fired, back, u[12].losses, u[5].losses])
+	# guns
+	fresh(); u = b.units; var gun = u[7]; gun.hold_fire = false; ok("guns start on free targets", gun.prefer == null and gun.ammo == "auto" and not gun.hold_fire)
+	only([gun, u[11], u[13]]); put(gun, Vector2(0, 100), Vector2(0, -1)); put(u[11], Vector2(-30, -60), Vector2(0, 1)); put(u[13], Vector2(150, -40), Vector2(0, 1)); for q in [u[11], u[13]]: q.hold_fire = true; q.may_turn = false
+	run(60); print("INFO free: shelled near %d far %d" % [u[11].losses, u[13].losses]); var n0 = u[11].losses
+	gun._apply({type = "target", foe = u[13], at = Vector2.INF}); print("INFO balls in the air when told: ", b.balls.size()); run(4); print("INFO they hit +%d" % (u[11].losses - n0)); n0 = u[11].losses
+	var told := 0; var after := 0; var broke_at := -1
+	for i in 70:
+		var was: int = u[11].losses; var held: bool = gun.prefer == u[13]
+		run(1)
+		if held and gun.prefer == u[13]: told += u[11].losses - was
+		else:
+			after += u[11].losses - was
+			if broke_at < 0: broke_at = i
+	print("INFO near unit hit %d while the order stood, %d after; target finished at s %d, active %s, morale %.2f" % [told, after, broke_at, u[13].active(), u[13].morale]); ok("this target only: near +%d, far %d" % [u[11].losses - n0, u[13].losses], u[13].losses > 2 and told == 0)
+	run(6); put(u[11], Vector2(-30, -110), Vector2(0, 1)); put(u[13], Vector2(100, -110), Vector2(0, 1)); gun._apply({type = "freetarget"}); gun._apply({type = "canister"}); var l1 = u[11].losses + u[13].losses; run(40); ok("canister waits at long range", u[11].losses + u[13].losses == l1)
+	put(u[11], Vector2(0, 0), Vector2(0, 1)); gun.face = Vector2(0, -1); gun.goal_face = gun.face; run(40); print("INFO canister at 95 m: +%d in 40 s" % (u[11].losses + u[13].losses - l1)); l1 = u[11].losses
+	gun._apply({type = "ball"}); run(40); print("INFO ball at 95 m: +%d in 40 s" % (u[11].losses - l1))
+	gun._apply({type = "back"}); run(30); ok("guns fall back %d m" % (gun.anchor.y - 100), gun.anchor.y > 140); ok("still on ball", gun.ammo == "ball")
+	gun._apply({type = "goto", at = Vector2(40, 120), face = Vector2(0, -1)}); run(40); ok("guns move", gun.anchor.distance_to(Vector2(40, 120)) < 1.5)
+	# plain charge, infantry
+	fresh(); u = b.units; only([u[1], u[11]]); put(u[1], Vector2(0, 40), Vector2(0, -1)); put(u[11], Vector2(0, -10), Vector2(0, 1)); u[1]._apply({type = "charge", foe = u[11]}); run(1); ok("infantry charges", u[1].state == 2)
 	# rally reach and automatic rider
 	fresh(); u = b.units; b.generals[0].pos = Vector2(0, 118)
 	b.generals[0].speech(); print("INFO rally reaches %d units" % b.generals[0].saluted)

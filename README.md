@@ -1,6 +1,8 @@
-# Signal and Smoke
+# Smoke and Signal
 
 A Napoleonic battle game where every order travels by flag. Made with Godot 4.8.
+
+![Smoke and Signal](game/art/splash.png)
 
 ![The order wheel](docs/order_wheel.jpg)
 

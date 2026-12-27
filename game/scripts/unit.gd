@@ -59,6 +59,8 @@ var orders: Array = []   # orders the officer has read but not shouted yet
 var officer_down := 0.0
 var last_order_t := 0.0
 var aim_point := Vector2.INF
+var ammo := "auto"         # battery: auto lets the gunners choose, or "ball" or "canister"
+var lane_blocked := false   # battery: own men stand in front of the guns
 var prefer: Unit          # battery: the enemy you told it to shell
 var kills_total := 0
 
@@ -131,6 +133,8 @@ var buf2 := PackedFloat32Array()
 var lod := -1
 var tick_time := 0.0
 const CAP := 140
+# orders that don't change where the unit goes or what it is trying to do
+const SIDE_ORDERS := ["volley", "hold", "free", "keep", "think", "target", "reserve", "ball", "canister", "freetarget"]
 
 # --- battery only
 var guns: Array[Dictionary] = []
@@ -493,9 +497,9 @@ func _apply(o: Dictionary) -> void:
 		return
 	var fighting := state == St.MELEE
 	if o.type in ["attack", "flank", "stand"]: plan = {attack = "attack", flank = "flank", stand = "hold"}[o.type]
-	elif not o.type in ["volley", "hold", "free", "keep", "think", "target", "reserve"]:
-		plan = "hold" if o.type in ["goto", "halt", "back"] else ""
-	if not o.type in ["volley", "hold", "free", "keep", "think", "target", "reserve"]:
+	elif not o.type in SIDE_ORDERS:
+		plan = "hold" if o.type in ["goto", "halt", "back", "charge"] else ""
+	if not o.type in SIDE_ORDERS:
 		own_turn = false
 		if kind == Kind.CAV or o.type in ["line", "column", "square"]:
 			guard = false
@@ -620,16 +624,22 @@ func _apply(o: Dictionary) -> void:
 				var k := send_men_to(t)
 				if k > 0:
 					battle.say(side, "%d men move up to join the %s" % [k, t.uname], t)
+		"ball", "canister":
+			ammo = o.type
+			hold_fire = false
+			target = battle.pick_target(self)
+		"freetarget":
+			ammo = "auto"
+			prefer = null
+			aim_point = Vector2.INF
+			hold_fire = false
 		"target":
 			aim_point = o.at
 			prefer = o.get("foe")
 			hold_fire = false
-			if prefer: # swing the battery round if he is outside its arc
-				var pd := (prefer.anchor - anchor).normalized()
-				if pd.dot(face) < 0.8:
-					goal = anchor
-					goal_face = pd
-					state = St.MOVE
+			target = battle.pick_target(self)   # no last salvo at the old one
+			if prefer and gap(prefer) > Config.CANNON_RANGE:
+				battle.say(side, "The %s is out of range. The guns wait for it" % prefer.uname, self)
 
 func begin_charge(f: Unit) -> void:
 	if kind != Kind.CAV and form == Form.SQUARE:
@@ -805,6 +815,7 @@ func _think(dt: float) -> void:
 		_initiative()
 		_look_around(0.5)
 		at_general = target == null and kind == Kind.INF and battle.general_in_reach(self)
+		if kind == Kind.ART: _serve_guns()
 		if not battle.led(side): _own_mind(0.5)
 		_run_plan(0.5)
 	if target and not target.active() and kind != Kind.ART:
@@ -829,6 +840,19 @@ func _think(dt: float) -> void:
 
 ## The officer keeps an eye on the field. If something worse than the enemy in front
 ## of him turns up, he wheels his men to face it.
+func _serve_guns() -> void:
+	lane_blocked = target != null and not battle.lane_clear(self, anchor, target.anchor)
+	if prefer == null:
+		return
+	if not prefer.active():
+		battle.say(side, "The %s is finished. The guns pick their own targets again" % prefer.uname, self)
+		prefer = null
+	elif state == St.HOLD and gap(prefer) < Config.CANNON_RANGE and (prefer.anchor - anchor).normalized().dot(face) < 0.8:
+		# swing the battery round to keep him in front of the guns
+		goal = anchor
+		goal_face = (prefer.anchor - anchor).normalized()
+		state = St.MOVE
+
 func _look_around(dt: float) -> void:
 	var a: Dictionary = battle.assess(self)
 	watch = a.who
@@ -836,7 +860,7 @@ func _look_around(dt: float) -> void:
 	var pinned := target != null and (under_fire < 6.0 or gap(target) < 72.0)
 	if kind == Kind.INF and (guard or not pinned or form == Form.SQUARE):
 		_guard_square(dt)
-	if watch == null or state != St.HOLD or form == Form.SQUARE or officer_down > 0.0 or a.score < 12.0:
+	if watch == null or state != St.HOLD or prefer != null or form == Form.SQUARE or officer_down > 0.0 or a.score < 12.0:
 		notice = 0.0
 		return
 	if (not may_turn or battle.time < facing_lock) and battle.led(side):

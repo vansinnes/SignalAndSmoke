@@ -72,6 +72,7 @@ func _ready() -> void:
 	hud.setup(self)
 	for u in units:
 		u.tick(0.02)
+	player._process(0.0)   # put the camera in place before the first picture is drawn
 
 func _army(s: int, z: float) -> void:
 	var f := Vector2(0, -z)
@@ -362,13 +363,18 @@ func pick_target(u: Unit) -> Unit:
 	if u.kind == Unit.Kind.CAV:
 		return null
 	var art := u.kind == Unit.Kind.ART
+	var reach := Config.MUSKET_RANGE
+	if art: reach = Config.CANISTER_REACH if u.ammo == "canister" else Config.CANNON_RANGE
+	if art and u.prefer and u.prefer.active():
+		# told to shoot at him and nobody else
+		return u.prefer if u.prefer.state != Unit.St.MELEE and u.gap(u.prefer) < reach else null
 	var best: Unit
 	var bs := 1e9
 	for o in units:
 		if o.side == u.side or not o.active():
 			continue
 		var g := u.gap(o)
-		if g > (Config.CANNON_RANGE if art else Config.MUSKET_RANGE):
+		if g > reach:
 			continue
 		var dir := (o.anchor - u.anchor).normalized()
 		if u.form != Unit.Form.SQUARE and dir.dot(u.face) < 0.42:
@@ -377,12 +383,11 @@ func pick_target(u: Unit) -> Unit:
 		if o.state == Unit.St.MELEE: s += 200.0
 		if o == u.target: s -= 8.0
 		if art and o.kind == Unit.Kind.ART: s += 60.0
+		if art and not lane_clear(u, u.anchor, o.anchor): s += 250.0
 		if o.state == Unit.St.CHARGE and o.foe == u: s -= 50.0
 		if s < bs and not (_blocked(u, o) if not art else false):
 			bs = s
 			best = o
-	if art and u.prefer and u.prefer.active() and u.prefer.state != Unit.St.MELEE and u.gap(u.prefer) < Config.CANNON_RANGE:
-		return u.prefer
 	if best and best.state == Unit.St.MELEE:
 		return null
 	return best
@@ -506,21 +511,29 @@ func pistol(u: Unit, i: int, p: Vector2, dir: Vector2) -> void:
 		u.kills[i] += 1
 		u.kills_total += 1
 
-func fire_cannon(u: Unit, g: Dictionary) -> bool:
-	var at := u.aim_at()
-	var p: Vector2 = g.pos
+## Guns never shoot through their own men, unless they stand well above them.
+func lane_clear(u: Unit, p: Vector2, at: Vector2) -> bool:
 	var d := at - p
-	var l := d.length()
+	var l := maxf(d.length(), 1.0)
 	var gh := Terrain.at(p.x, p.y)
-	# never shoot through your own men unless you stand well above them
 	for f in units:
 		if f.side == u.side and f != u and not f.gone:
 			var r := f.anchor - p
 			var ahead := r.dot(d / l)
 			var clear := gh > Terrain.at(f.anchor.x, f.anchor.y) + 3.0 and ahead < l - 45.0
 			if ahead > 0.0 and ahead < l + 25.0 and absf(r.cross(d / l)) < f.half_w + 2.0 and not clear:
-				g.reload = 1.0
 				return false
+	return true
+
+func fire_cannon(u: Unit, g: Dictionary) -> bool:
+	var at := u.aim_at()
+	var p: Vector2 = g.pos
+	var d := at - p
+	var l := d.length()
+	var gh := Terrain.at(p.x, p.y)
+	if not lane_clear(u, p, at):
+		g.reload = 1.0
+		return false
 	var t := u.target
 	if l > Config.CANNON_RANGE * 1.1:
 		return false
@@ -529,7 +542,7 @@ func fire_cannon(u: Unit, g: Dictionary) -> bool:
 	smoke.puff(mz, dir, 1.6, 1, time)
 	_cannon_smoke(mz, dir)
 	sfx.play("cannon", mz, 0.0, 0)
-	if u.aim_point == Vector2.INF and t and t.active() and l < Config.CANISTER_RANGE:
+	if u.aim_point == Vector2.INF and t and t.active() and (u.ammo == "canister" or (u.ammo == "auto" and l < Config.CANISTER_RANGE)):
 		for k in 24:
 			if t.n > 0 and randf() < Config.CANISTER_HITS * exp(-l / 70.0):
 				t.kill(randi() % t.n, p, true)

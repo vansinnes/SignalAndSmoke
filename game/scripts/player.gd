@@ -2,8 +2,12 @@ class_name Player extends Node3D
 ## Camera, riding, choosing units and giving orders.
 
 # The order wheel: hold Q, push the mouse towards an order, let go. Clockwise from the top.
-const WHEEL := [["attack", "Attack"], ["flank", "Flank"], ["skirmish", "Skirmish"], ["counter", "Counter-flank"],
-	["back", "Fall back"], ["stand", "Hold position"], ["reserve", "Call reserves"], ["goto", "Move here"]]
+# Each kind of unit only shows what it can do. With mixed units you get what they have in common.
+const NAMES := {attack = "Attack", charge = "Charge", flank = "Flank", counter = "Counter-flank", skirmish = "Skirmish", stand = "Hold position",
+	back = "Fall back", reserve = "Call reserves", goto = "Move here", freetarget = "Free targets", target = "This target", ball = "Ball shot", canister = "Canister shot"}
+const INF_WHEEL := ["attack", "charge", "flank", "counter", "back", "stand", "reserve", "goto"]
+const CAV_WHEEL := ["charge", "flank", "skirmish", "counter", "back", "stand", "goto"]
+const ART_WHEEL := ["freetarget", "target", "canister", "back", "goto", "ball"]
 # F opens the drill book, for those who want to do the officers' work themselves.
 const DRILL := [["p10", "Forward 10 paces"], ["p25", "Forward 25 paces"], ["p50", "Forward 50 paces"], ["p75", "Forward 75 paces"], ["face", "Face where I look"],
 	["line", "Form line"], ["column", "Form column"], ["square", "Form square"], ["volley", "Fire a volley"], ["fire", "Hold fire / fire at will"]]
@@ -29,6 +33,7 @@ var q_down := false
 var q_t := 0.0
 var wheel := false         # order wheel open
 var wheel_v := Vector2.ZERO
+var slices: Array = INF_WHEEL   # the orders on the open wheel
 
 func setup(b: Battle) -> void:
 	battle = b
@@ -138,6 +143,7 @@ func _open_wheel() -> void:
 		battle.hud.log_line("Choose a unit first: 1-9, or look at one and tap Q", Color(1, 0.8, 0.5))
 		q_down = false
 		return
+	slices = orders_for(selected)
 	wheel = true
 	drill = false
 	wheel_v = Vector2.ZERO
@@ -154,21 +160,27 @@ func _shut_wheel() -> void:
 func slice() -> int:
 	if not wheel or wheel_v.length() < 38.0:
 		return -1
-	return posmod(roundi((wheel_v.angle() + PI * 0.5) / (TAU / WHEEL.size())), WHEEL.size())
+	return posmod(roundi((wheel_v.angle() + PI * 0.5) / (TAU / slices.size())), slices.size())
 
 func _let_go(rider: bool) -> void:
 	var k := slice()
 	var was := wheel
 	_shut_wheel()
-	if was and k >= 0: order(WHEEL[k][0], rider)
+	if was and k >= 0: order(slices[k], rider)
 	elif not was: _pick_looked()   # a quick tap chooses the unit you look at
 
 static func can_do(u: Unit, type: String) -> bool:
-	match type:
-		"flank", "counter": return u.kind != Unit.Kind.ART
-		"skirmish": return u.kind == Unit.Kind.CAV
-		"reserve": return u.kind == Unit.Kind.INF and not u.is_reserve
-	return true
+	if not NAMES.has(type):
+		return true   # drill orders
+	match u.kind:
+		Unit.Kind.CAV: return type in CAV_WHEEL
+		Unit.Kind.ART: return type in ART_WHEEL
+	return type in INF_WHEEL and not (type == "reserve" and u.is_reserve)
+
+static func orders_for(us: Array) -> Array:
+	var kinds := us.map(func(u: Unit) -> int: return u.kind)
+	var base: Array = ART_WHEEL if Unit.Kind.ART in kinds else (CAV_WHEEL if Unit.Kind.CAV in kinds else INF_WHEEL)
+	return base.filter(func(t: String) -> bool: return us.all(func(u: Unit) -> bool: return can_do(u, t)))
 
 func pick(num: int, add: bool) -> void:
 	if not add:
@@ -230,32 +242,19 @@ func order(type: String, rider := false) -> void:
 		battle.hud.log_line("Those units can't do that", Color(1, 0.8, 0.5))
 		return
 	match type:
-		"attack", "flank", "skirmish":
+		"attack", "flank", "skirmish", "charge":
 			var t := looked_enemy()
-			var guns := {}
-			for u: Unit in to:
-				if u.kind == Unit.Kind.ART: guns[u] = {foe = t, at = Vector2.INF if t else look_at_ground}
-				else: data[u] = {foe = _share_out(u, t, to.size()), at = u.anchor}
-			if not guns.is_empty(): net.send(guns.keys(), "target", guns, rider)
-			if not data.is_empty(): net.send(data.keys(), type, data, rider)
-			return
+			for u: Unit in to: data[u] = {foe = _share_out(u, t, to.size()), at = u.anchor}
+		"target":
+			var t := looked_enemy()
+			if t == null:
+				battle.hud.log_line("Look at the enemy unit the guns should fire at", Color(1, 0.8, 0.5))
+				return
+			for u: Unit in to: data[u] = {foe = t, at = Vector2.INF}
 		"goto":
 			data = layout(look_at_ground, cam_dir())
 		"face":
 			for u in selected: data[u] = {face = cam_dir()}
-		"charge":
-			var f := battle.nearest_enemy_of_side(0, look_at_ground, 60.0)
-			for u in selected: data[u] = {foe = f, at = u.anchor + u.face * 60.0}
-		"target":
-			for u in selected:
-				if u.kind == Unit.Kind.ART:
-					# aiming at your own feet returns the guns to free targeting
-					data[u] = {at = look_at_ground if look_at_ground.distance_to(u.anchor) > 60.0 else Vector2.INF}
-			if data.is_empty():
-				battle.hud.log_line("Only the battery (8) can bombard", Color(1, 0.8, 0.5))
-				return
-			net.send(data.keys(), type, data, rider)
-			return
 		"reserve":
 			_call_reserves(rider)
 			return
@@ -388,19 +387,19 @@ func _draw_ghost() -> void:
 	if not selected.is_empty():
 		var f := cam_dir()
 		var k := slice()
-		var want: String = WHEEL[k][0] if k >= 0 else ""
+		var want: String = slices[k] if k >= 0 else ""
 		var foe := looked_enemy()
 		var red := Color(1, 0.35, 0.25, 0.8)
 		if want == "goto":
 			var lay := layout(look_at_ground, f)
 			for u: Unit in lay:
 				if not u.gone: _rect(lay[u].at, f, u.half_w, maxf(u.half_d, 1.0), gold)
-		if foe and want in ["", "attack", "flank", "skirmish"]:
+		if foe and want in ["", "attack", "charge", "flank", "skirmish", "target"]:
 			_rect(foe.anchor - foe.face * foe.half_d, foe.face, foe.half_w + 1.0, foe.half_d + 1.5, red)
 		for u in selected:
 			if u.gone: continue
 			_rect(u.anchor - u.face * (u.half_d if u.form != Unit.Form.SQUARE else 0.0), u.face, u.half_w + 0.8, u.half_d + 1.2, Color(0.5, 0.9, 1, 0.6))
-			if foe and want in ["attack", "skirmish"] and can_do(u, want):
+			if foe and want in ["attack", "charge", "skirmish", "target"] and can_do(u, want):
 				_strip(u.anchor, _share_out(u, foe, selected.size()).anchor, red, 0.25)
 			elif foe and want == "flank" and can_do(u, want):
 				var sd := 1.0 if (u.anchor - foe.anchor).dot(foe.right()) >= 0.0 else -1.0

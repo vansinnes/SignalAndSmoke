@@ -4,11 +4,11 @@ class_name SignalNet extends Node3D
 ## except by shouting up close or sending a rider.
 
 const NAMES := {goto = "March", halt = "Halt", back = "Fall back", face = "Face", charge = "CHARGE", line = "Form line", column = "Form column",
-	square = "FORM SQUARE", volley = "Volley!", hold = "Hold fire", free = "Fire at will", reserve = "Call reserves", target = "Bombard",
+	square = "FORM SQUARE", volley = "Volley!", hold = "Hold fire", free = "Fire at will", reserve = "Call reserves", target = "Fire at that unit", ball = "Ball shot", canister = "Canister shot", freetarget = "Free targets",
 	forward = "Forward", attack = "ATTACK", stand = "Hold position", flank = "FLANK ATTACK", counter = "Counter-flank", skirmish = "Skirmish", keep = "Keep facing", think = "Officers turn freely"}
 const COLORS := {goto = [Color.WHITE, Color.ROYAL_BLUE], halt = [Color.RED, Color.RED], back = [Color.WHITE, Color.BLACK], face = [Color.SKY_BLUE, Color.WHITE],
-	charge = [Color.RED, Color.GOLD], line = [Color.GREEN, Color.WHITE], column = [Color.GREEN, Color.BLACK], square = [Color.GOLD, Color.BLACK],
-	volley = [Color.ORANGE, Color.RED], hold = [Color.BLACK, Color.RED], free = [Color.ORANGE, Color.WHITE], reserve = [Color.MAGENTA, Color.WHITE], target = [Color.PURPLE, Color.GOLD],
+	charge = [Color.RED, Color.BLACK], line = [Color.GREEN, Color.WHITE], column = [Color.GREEN, Color.BLACK], square = [Color.GOLD, Color.BLACK],
+	volley = [Color.ORANGE, Color.RED], hold = [Color.BLACK, Color.RED], free = [Color.ORANGE, Color.WHITE], reserve = [Color.MAGENTA, Color.WHITE], target = [Color.PURPLE, Color.GOLD], ball = [Color.BLACK, Color.WHITE], canister = [Color.ORANGE, Color.BLACK], freetarget = [Color.PURPLE, Color.WHITE],
 	forward = [Color.ROYAL_BLUE, Color.GOLD], attack = [Color.RED, Color.GOLD], stand = [Color.RED, Color.WHITE], flank = [Color.RED, Color.WHITE], counter = [Color.SKY_BLUE, Color.RED], skirmish = [Color.GOLD, Color.RED], keep = [Color.GRAY, Color.WHITE], think = [Color.GRAY, Color.GOLD]}
 
 static func title(o: Dictionary) -> String:

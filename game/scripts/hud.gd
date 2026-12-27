@@ -164,6 +164,11 @@ func _cards(w: float, h: float) -> void:
 				elif u.state == Unit.St.SKIRMISH: st = ["Waiting to dash", "Dashing in!", "Pistols!", "Riding out"][u.sk_phase]
 				elif u.state == Unit.St.MOVE and u.own_turn: st = "Turning to face"
 				elif u.state == Unit.St.HOLD and u.watch: st = "Watching " + ["infantry", "cavalry", "guns"][u.watch.kind]
+				if u.kind == Unit.Kind.ART and u.state == Unit.St.HOLD and not battle.deploying:
+					var shot: String = {auto = "", ball = "Ball: ", canister = "Canister: "}[u.ammo]
+					if u.lane_blocked: st = "Own men in the way"
+					elif u.target: st = shot + ("target" if u.prefer == u.target else "free") + ", %d m" % int(u.gap(u.target))
+					else: st = shot + ("out of range" if u.prefer else ("waiting" if u.ammo == "canister" else "no target"))
 				if u.plan == "attack" and u.state in [Unit.St.MOVE, Unit.St.HOLD] and u.kind == Unit.Kind.INF: st = "Attack: " + st.to_lower()
 				elif u.plan == "flank" and u.kind == Unit.Kind.INF: st = "Flanking"
 				if u.form == Unit.Form.SQUARE: st += ", square"
@@ -189,25 +194,24 @@ func _menu(h: float) -> void:
 func _wheel(w: float, h: float) -> void:
 	var p := battle.player
 	var c := Vector2(w, h) * 0.5
-	var n := Player.WHEEL.size()
+	var n := p.slices.size()
 	var hot := p.slice()
 	var st := TAU / n
 	for i in n:
 		var mid := -PI * 0.5 + st * i
-		var can := p.selected.any(func(u: Unit) -> bool: return Player.can_do(u, Player.WHEEL[i][0]))
 		var pts := PackedVector2Array()
 		for k in 9: pts.append(c + Vector2.from_angle(mid - st * 0.48 + st * 0.96 * k / 8.0) * 205.0)
 		for k in 9: pts.append(c + Vector2.from_angle(mid + st * 0.48 - st * 0.96 * k / 8.0) * 78.0)
-		draw_colored_polygon(pts, Color(0.62, 0.44, 0.12, 0.92) if i == hot and can else Color(0.07, 0.075, 0.08, 0.82 if can else 0.45))
+		draw_colored_polygon(pts, Color(0.62, 0.44, 0.12, 0.92) if i == hot else Color(0.07, 0.075, 0.08, 0.82))
 		var at := c + Vector2.from_angle(mid) * 143.0
 		# the flag colours your signalman will show
-		var col: Array = SignalNet.COLORS[Player.WHEEL[i][0]]
+		var col: Array = SignalNet.COLORS[p.slices[i]]
 		var f := at + Vector2(-15, -30)
-		draw_colored_polygon(PackedVector2Array([f, f + Vector2(30, 0), f + Vector2(0, 20)]), Color(col[0], 1.0 if can else 0.25))
-		draw_colored_polygon(PackedVector2Array([f + Vector2(30, 0), f + Vector2(30, 20), f + Vector2(0, 20)]), Color(col[1], 1.0 if can else 0.25))
-		var ws: PackedStringArray = Player.WHEEL[i][1].replace("-", "- ").split(" ")
+		draw_colored_polygon(PackedVector2Array([f, f + Vector2(30, 0), f + Vector2(0, 20)]), Color(col[0], 1.0))
+		draw_colored_polygon(PackedVector2Array([f + Vector2(30, 0), f + Vector2(30, 20), f + Vector2(0, 20)]), Color(col[1], 1.0))
+		var ws: PackedStringArray = Player.NAMES[p.slices[i]].replace("-", "- ").split(" ")
 		for k in ws.size():
-			txt(at + Vector2(-60, 12 + k * 17), ws[k], 15, Color(PAPER, 1.0 if can else 0.35), HORIZONTAL_ALIGNMENT_CENTER, 120)
+			txt(at + Vector2(-60, 12 + k * 17), ws[k], 15, PAPER, HORIZONTAL_ALIGNMENT_CENTER, 120)
 	draw_circle(c, 74, Color(0.07, 0.075, 0.08, 0.85))
 	var who := ", ".join(p.selected.map(func(u: Unit) -> String: return str(u.key)))
 	txt(c + Vector2(-70, -8), "Units " + who if p.selected.size() > 1 else p.selected[0].uname, 14, Color(1, 0.82, 0.3), HORIZONTAL_ALIGNMENT_CENTER, 140)
@@ -284,7 +288,7 @@ func _title(w: float, h: float) -> void:
 	draw_rect(Rect2(0, 0, w, h), Color(0.03, 0.04, 0.05, 0.68))
 	var x := w * 0.5 - 520.0
 	var y := h * 0.5 - 300.0
-	txt(Vector2(x, y + 40), "Signal and Smoke" if battle.time == 0.0 else "Paused", 54)
+	txt(Vector2(x, y + 40), "Smoke and Signal" if battle.time == 0.0 else "Paused", 54)
 	txt(Vector2(x, y + 82), "You command by flag. No unit knows what you want until its own flag answers.", 20, Color(PAPER, 0.85))
 	var a := [["W A S D", "Ride, Shift to gallop"], ["Right mouse", "Spyglass"], ["Left mouse", "Sabre"], ["E", "Rally the men around you"], ["", ""],
 		["1 to 9", "Choose a unit, 0 for all infantry"], ["Tap Q", "Choose the unit you look at"], ["Hold Q", "Order wheel: push the mouse, let go"], ["", ""],

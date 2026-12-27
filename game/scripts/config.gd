@@ -30,7 +30,8 @@ const RANKS_FIRING := 2       # front rank fires and kneels, second fires over i
 
 # cannons
 const CANNON_RANGE := 430.0
-const CANISTER_RANGE := 100.0
+const CANISTER_RANGE := 100.0  # gunners left to themselves switch to canister inside this
+const CANISTER_REACH := 160.0  # ordered to use canister, they hold fire until someone is this close
 const CANNON_RELOAD := 17.0
 const BALL_MAX_HITS := 4
 const CANISTER_HITS := 0.24     # chance per pellet, 24 pellets

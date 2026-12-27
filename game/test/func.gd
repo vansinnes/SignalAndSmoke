@@ -13,6 +13,7 @@ func fresh():
 	if b: b.free()
 	b = load("res://main.tscn").instantiate(); add_child(b)
 	b.set_physics_process(false); b.set_process(false); b.player.set_process(false)
+	for q in b.units: if q.kind == 2: q.hold_fire = true   # their smoke can hide flags, that is tested on its own
 	b.ais.clear(); b.running = true
 func _ready():
 	fresh()

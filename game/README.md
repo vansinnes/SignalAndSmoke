@@ -1,4 +1,4 @@
-# Signal and Smoke
+# Smoke and Signal
 
 A Napoleonic battle where every order travels by flag. Made for Godot 4.8.
 
@@ -22,11 +22,17 @@ mouse towards an order and let go. Time crawls while the wheel is open.
 
 | Order | What the officers do |
 |---|---|
-| Attack | Advance on the enemy you look at, line up, fire at 45 m, charge if he wavers. The battery shells him |
+| Attack | Infantry: advance on the enemy you look at, line up, fire at 45 m, charge if he wavers |
+| Charge | Straight in with bayonet or sabre |
 | Flank | Go round his side. Infantry fires into it, cavalry charges it |
 | Skirmish | Cavalry fires pistols at 50 m, rides out to 150 m, lines up, reloads, repeats |
 | Counter-flank | Cavalry hunts enemy cavalry, infantry squares at once when cavalry comes |
 | Fall back, Hold position, Move here, Call reserves | As they say |
+| Battery: Free targets | The gunners choose target and shot themselves. They always start like this |
+| Battery: This target | Fire only at the enemy you look at, and turn to follow him |
+| Battery: Ball shot, Canister shot | Fix the shot. Canister waits until someone is within 160 m |
+
+The wheel only shows what the chosen unit can do.
 
 F opens the drill book with the detailed orders (paces, formations, volleys).
 Officers turn only when it makes them safer, and never if it opens a flank. A line in a close
@@ -59,6 +65,7 @@ Runs slowly in heavy smoke? Lower `SMOKE` in `scripts/config.gd`.
 | `scripts/commander_ai.gd` | The enemy general |
 | `scripts/battle.gd` | Army setup (`_army`), shooting, cannons, victory |
 | `scripts/player.gd` | Camera, keys and orders |
+| `scripts/loading.gd`, `art/splash.png` | Loading screen. Replace the picture to change it (16:9) |
 | `scripts/deploy.gd` | Placing the army before the battle |
 | `scripts/hud.gd` | Everything on screen |
 | `scripts/sfx.gd`, `sounds/` | Sounds. Replace an .ogg with your own to change one |
