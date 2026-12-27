@@ -21,6 +21,8 @@ var line_from := Vector2.ZERO
 var home := {}                 # starting places, for Backspace
 var note := ""
 var note_t := 0.0
+var spot := {}                 # about the place you drag a unit to, see Player.ground_note
+var spot_ms := 0
 
 func setup(b: Battle, p: Player) -> void:
 	battle = b
@@ -142,6 +144,29 @@ func line_plan() -> Dictionary:
 	for u: Unit in lay:
 		plan[u] = [fit(u, lay[u].at, f), f]
 	return plan
+
+## High or low, and whether the enemy could see it from his box. Looked up a few times a second.
+func place_note() -> Dictionary:
+	var dragging: bool = held == "units" and mouse_ground.distance_to(from) > 1.0
+	if not dragging and not lining or player.selected.is_empty():
+		spot = {}
+		return spot
+	var now := Time.get_ticks_msec()
+	if spot.is_empty() or now - spot_ms > 200:
+		spot_ms = now
+		var plan := drag_plan() if dragging else line_plan()
+		var spots := {}
+		var mid := Vector2.ZERO
+		for u: Unit in plan:
+			spots[u] = {at = plan[u][0], face = plan[u][1]}
+			mid += plan[u][0] / plan.size()
+		# he may stand anywhere in his box, so look from its front edge and its middle
+		var eyes: Array[Vector2] = []
+		for z: float in [-55.0, -130.0]:
+			for x: float in [-200.0, -100.0, 0.0, 100.0, 200.0]: eyes.append(Vector2(x, z))
+		spot = player.ground_note(spots, eyes)
+		spot.at = mid
+	return spot
 
 func turn(a: float) -> void:
 	var plan := {}

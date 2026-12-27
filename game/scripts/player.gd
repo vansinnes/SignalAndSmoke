@@ -39,6 +39,9 @@ var place_turn := 0.0      # turned with the mouse wheel
 var lift := 0.0           # the view rises a little while you point
 var sent := {}             # unit -> where you last sent it, shown until it gets there
 var slices: Array = INF_WHEEL   # the orders on the open wheel
+const GHOST_TIME := 90.0  # seconds until you forget where a hidden enemy was last seen
+var note := {}             # what kind of place you are pointing at, see ground_note()
+var note_ms := 0
 
 func setup(b: Battle) -> void:
 	battle = b
@@ -158,6 +161,8 @@ func _key(e: InputEventKey) -> void:
 		var g := battle.generals[0]
 		if g.speech():
 			battle.hud.log_line("You wave your hat and call to the men! %d units cheer" % g.saluted, Color(1, 0.85, 0.4))
+	elif k == KEY_N:
+		battle.hud.map_on = not battle.hud.map_on
 	elif k == KEY_M:
 		battle.nets[0].move_post(look_at_ground)
 		battle.hud.log_line("The signal post packs up and moves", Color(1, 0.93, 0.75))
@@ -200,6 +205,7 @@ func _start_placing(rider: bool) -> void:
 	placing = true
 	place_rider = rider
 	place_turn = 0.0
+	note = {}
 	battle.choosing = true   # time crawls while you point
 	battle.set_speed()
 
@@ -300,7 +306,7 @@ func order(type: String, rider := false) -> void:
 		return
 	match type:
 		"attack", "flank", "skirmish", "charge", "vcharge":
-			var t := looked_enemy()
+			var t := looked_foe()
 			for u: Unit in to: data[u] = {foe = _share_out(u, t, to.size()), at = u.anchor}
 		"target":
 			var t := looked_enemy()
@@ -321,19 +327,90 @@ func order(type: String, rider := false) -> void:
 		for u: Unit in to: sent.erase(u)
 	net.send(to, type, data, rider)
 
-## The enemy unit under the crosshair, or null to let the officers choose.
+## The enemy unit under the crosshair, or null to let the officers choose. Only enemies you can see.
 func looked_enemy() -> Unit:
+	var u := _aimed(false)
+	return u if u else _near_enemy(look_at_ground, 45.0)
+
+## The same, but the mark of an enemy who has gone out of sight will do too.
+func looked_foe() -> Unit:
+	var u := _aimed(true)
+	return u if u else _near_enemy(look_at_ground, 45.0)
+
+func _aimed(ghosts: bool) -> Unit:
 	var best: Unit
 	var bd := 0.09
 	var f := -cam.global_basis.z
 	for u in battle.units:
 		if u.side == 1 and u.active():
-			var to_u := Terrain.v3(u.anchor, 1.5) - cam.global_position
-			var a := f.angle_to(to_u) - atan(u.half_w * 0.6 / maxf(to_u.length(), 1.0))
+			var seen := battle.vision.sees(0, u)
+			var g := {at = u.anchor} if seen else (ghost_of(u) if ghosts else {})
+			if g.is_empty(): continue
+			var to_u := Terrain.v3(g.at, 1.5) - cam.global_position
+			var a := f.angle_to(to_u) - atan(u.half_w * 0.6 / maxf(to_u.length(), 1.0)) + (0.0 if seen else 0.01)
 			if a < bd:
 				bd = a
 				best = u
-	return best if best else battle.nearest_enemy_of_side(0, look_at_ground, 45.0)
+	return best
+
+func _near_enemy(p: Vector2, maxd: float) -> Unit:
+	var best: Unit
+	for u in battle.units:
+		if u.side == 1 and u.active() and u.anchor.distance_to(p) < maxd and battle.vision.sees(0, u):
+			maxd = u.anchor.distance_to(p)
+			best = u
+	return best
+
+## Where a hidden enemy was last seen: {at, face, t}. Empty if you see him now, never did, or have forgotten.
+func ghost_of(u: Unit) -> Dictionary:
+	if u.gone or battle.vision.sees(0, u): return {}
+	var g := battle.vision.last_seen(0, u)
+	return g if not g.is_empty() and battle.time - g.t < GHOST_TIME else {}
+
+## Where you believe this enemy stands: {at, face}. Never gives away someone who is hidden.
+func believed(u: Unit) -> Dictionary:
+	if battle.vision.sees(0, u): return {at = u.anchor, face = u.face}
+	return battle.vision.last_seen(0, u)
+
+## Where you know of enemies, nearest to p first.
+func known_enemies(p: Vector2) -> Array[Vector2]:
+	var out: Array[Vector2] = []
+	for u in battle.units:
+		if u.side == 1 and u.active():
+			if battle.vision.sees(0, u): out.append(u.anchor)
+			else:
+				var g := ghost_of(u)
+				if not g.is_empty(): out.append(g.at)
+	out.sort_custom(func(a: Vector2, b: Vector2) -> bool: return a.distance_squared_to(p) < b.distance_squared_to(p))
+	return out
+
+## What kind of place this is for a unit: {rise, above, high, low, hide}.
+## spots: unit -> {at, face}. eyes: where the enemy may be looking from. above: what the height is compared with.
+func ground_note(spots: Dictionary, eyes: Array[Vector2], above := "") -> Dictionary:
+	if spots.is_empty(): return {}
+	var rise := 0.0
+	var woods := true
+	var hidden := not eyes.is_empty()
+	for u: Unit in spots:
+		var c: Vector2 = spots[u].at
+		var r := Vector2(-spots[u].face.y, spots[u].face.x) * u.half_w * 0.85
+		var from: Vector2 = eyes[0] if above != "" and not eyes.is_empty() else u.anchor
+		rise += (Terrain.at(c.x, c.y) - Terrain.at(from.x, from.y)) / spots.size()
+		# both ends of the line count, or half of it would stick out
+		for p: Vector2 in ([c, c - r, c + r] if spots.size() < 3 else [c]):
+			woods = woods and Terrain.wooded(p)
+			for i in mini(eyes.size(), 12):
+				if not hidden: break
+				hidden = not Terrain.clear_view(Terrain.v3(eyes[i], 2.0), Terrain.v3(p, 1.6))
+	return {rise = rise, above = above if not eyes.is_empty() else "", hide = "in the trees" if woods else ("out of the enemy's sight" if hidden else "")}
+
+## The note for the place you point at with Move here. Looked up a few times a second, not every frame.
+func place_note(plan: Dictionary) -> Dictionary:
+	var now := Time.get_ticks_msec()
+	if note.is_empty() or now - note_ms > 200:
+		note_ms = now
+		note = ground_note(plan, known_enemies(look_at_ground), " over the enemy")
+	return note
 
 ## Several companies sent at one enemy also take on his neighbours, each the one in front of it.
 func _share_out(u: Unit, t: Unit, count: int) -> Unit:
@@ -341,9 +418,12 @@ func _share_out(u: Unit, t: Unit, count: int) -> Unit:
 		return t
 	var best := t
 	var bs := 1e9
+	var c: Vector2 = believed(t).at
 	for e in battle.units:
-		if e.side == 1 and e.active() and e.kind == Unit.Kind.INF and e.anchor.distance_to(t.anchor) < 60.0 * count:
-			var s := absf((e.anchor - u.anchor).dot(u.right())) + e.anchor.distance_to(t.anchor) * 0.3
+		if e.side == 1 and e.active() and e.kind == Unit.Kind.INF and (e == t or battle.vision.sees(0, e)):
+			var p: Vector2 = believed(e).at
+			if p.distance_to(c) >= 60.0 * count: continue
+			var s := absf((p - u.anchor).dot(u.right())) + p.distance_to(c) * 0.3
 			if s < bs:
 				bs = s
 				best = e
@@ -425,7 +505,8 @@ func _find_man() -> void:
 	var f := -cam.basis.z
 	var best := 0.9
 	for u in battle.units:
-		if u.gone or u.anchor.distance_to(battle.generals[0].pos) > (150.0 if fov < 30.0 else 50.0):
+		if u.gone or u.side == 1 and not battle.vision.sees(0, u): continue
+		if u.anchor.distance_to(battle.generals[0].pos) > (150.0 if fov < 30.0 else 50.0):
 			continue
 		for i in u.n:
 			var p := Vector3(u.pos[i].x, 0, u.pos[i].y)
@@ -447,11 +528,25 @@ func _draw_ghost() -> void:
 		return
 	im.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
 	var gold := Color(1, 0.85, 0.35, 0.75)
+	_forget_sent()
+	for u in battle.units:
+		if u.side != 1: continue
+		var g := ghost_of(u)
+		if not g.is_empty():
+			var a: float = 1.0 - (battle.time - g.t) / GHOST_TIME
+			_rect(g.at - g.face * u.half_d, g.face, u.half_w + 0.5, u.half_d + 1.0, Color(1, 0.88, 0.84, 0.2 + 0.65 * a), _far(g.at) * 1.2)
+			# a thin pole up to the label, or you would never find it from the saddle
+			var side := cam.basis.x * _far(g.at) * 0.3
+			var foot := Terrain.v3(g.at, 0.1)
+			_quad(foot - side, foot + side, foot + Vector3(0, 7, 0) - side, foot + Vector3(0, 7, 0) + side, Color(1, 0.88, 0.84, 0.2 + 0.5 * a))
 	if not selected.is_empty():
 		var f := cam_dir()
 		var k := slice()
 		var want: String = "goto" if placing else (slices[k] if k >= 0 else "")
-		var foe := looked_enemy()
+		var foe := looked_enemy() if want == "target" else looked_foe()
+		var fp := believed(foe) if foe else {}
+		var fr := Vector2.ZERO
+		if foe: fr = Vector2(-fp.face.y, fp.face.x)
 		var red := Color(1, 0.35, 0.25, 0.8)
 		if want == "goto":
 			var lay := place_plan()
@@ -459,27 +554,25 @@ func _draw_ghost() -> void:
 			_mark(look_at_ground, gold)
 			for u in selected: _strip(u.anchor, lay[u].at if lay.has(u) else u.anchor, Color(1, 0.85, 0.35, 0.35), _far(look_at_ground) * 0.6)
 		if foe and want in ["", "attack", "charge", "vcharge", "flank", "skirmish", "target"]:
-			_rect(foe.anchor - foe.face * foe.half_d, foe.face, foe.half_w + 1.0, foe.half_d + 1.5, red)
+			_rect(fp.at - fp.face * foe.half_d, fp.face, foe.half_w + 1.0, foe.half_d + 1.5, red)
 		for u in selected:
 			if u.gone: continue
 			if sent.has(u) and want != "goto":
 				var s: Dictionary = sent[u]
-				var there: bool = u.state == Unit.St.HOLD and u.anchor.distance_to(s.at) < 3.0
-				if there or battle.time - s.t > 120.0 or u.state in [Unit.St.ROUT, Unit.St.MELEE]: sent.erase(u)
-				else:
-					var pale := Color(0.5, 1, 0.5, 0.6) if s.cover else Color(1, 0.85, 0.35, 0.6)
-					_rect(s.at - s.face * u.half_d, s.face, u.half_w, maxf(u.half_d, 1.0), pale, _far(s.at))
-					_mark(s.at, pale, 0.6)
+				var pale := Color(0.5, 1, 0.5, 0.6) if s.cover else Color(1, 0.85, 0.35, 0.6)
+				_rect(s.at - s.face * u.half_d, s.face, u.half_w, maxf(u.half_d, 1.0), pale, _far(s.at))
+				_mark(s.at, pale, 0.6)
 			_rect(u.anchor - u.face * (u.half_d if u.form != Unit.Form.SQUARE else 0.0), u.face, u.half_w + 0.8, u.half_d + 1.2, Color(0.5, 0.9, 1, 0.6))
 			if foe and want in ["attack", "charge", "vcharge", "skirmish", "target"] and can_do(u, want):
-				_strip(u.anchor, _share_out(u, foe, selected.size()).anchor, red, 0.25)
+				_strip(u.anchor, believed(_share_out(u, foe, selected.size())).at, red, 0.25)
 			elif foe and want == "flank" and can_do(u, want):
-				var sd := 1.0 if (u.anchor - foe.anchor).dot(foe.right()) >= 0.0 else -1.0
+				var c: Vector2 = fp.at
+				var sd := 1.0 if (u.anchor - c).dot(fr) >= 0.0 else -1.0
 				var wide := foe.half_w + Config.FLANK_WIDTH
-				var p1 := foe.anchor + foe.right() * sd * (wide + 20.0) + foe.face * 45.0
+				var p1: Vector2 = c + fr * sd * (wide + 20.0) + fp.face * 45.0
 				_strip(u.anchor, p1, red, 0.25)
-				_strip(p1, foe.anchor + foe.right() * sd * wide, red, 0.25)
-				_strip(foe.anchor + foe.right() * sd * wide, foe.anchor + foe.right() * sd * foe.half_w, red, 0.25)
+				_strip(p1, c + fr * sd * wide, red, 0.25)
+				_strip(c + fr * sd * wide, c + fr * sd * foe.half_w, red, 0.25)
 			if drill:
 				for i in Config.PACES.size():
 					var c: Vector2 = u.anchor + u.face * float(Config.PACES[i]) * Config.PACE
@@ -506,6 +599,13 @@ func _draw_ghost() -> void:
 				_beam(net.top(), u.flag_top(), Color(0.5, 1, 0.5, 0.7) if m.to[u].why == "" else Color(1, 0.25, 0.2, 0.7))
 	_strip(Vector2(0, -900), Vector2(0, -900.1), Color(0, 0, 0, 0)) # keeps the surface non-empty
 	im.surface_end()
+
+## A place you sent someone to is marked until he stands there, or has other worries.
+func _forget_sent() -> void:
+	for u: Unit in sent.keys():
+		var s: Dictionary = sent[u]
+		var there: bool = u.state == Unit.St.HOLD and u.anchor.distance_to(s.at) < 3.0
+		if there or u.gone or battle.time - s.t > 120.0 or u.state in [Unit.St.ROUT, Unit.St.MELEE]: sent.erase(u)
 
 func _strip(a: Vector2, b: Vector2, c: Color, thick := 0.12) -> void:
 	var n := maxi(1, int(a.distance_to(b) / 3.0))
