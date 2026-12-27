@@ -58,6 +58,7 @@ func _plant(i: int) -> void:
 	var c := Terrain.crop(p)
 	# wheat stands to a man's waist, stubble is short, ploughed earth is bare
 	var size: Vector2 = [Vector2(1, 1), Vector2(0, 0), Vector2(1.9, 2.9), Vector2(1.1, 0.55)][c]
+	if Terrain.wooded(p): size = Vector2(1.0, 0.7) if randf() < 0.3 else Vector2.ZERO   # little grows in the shade
 	var b := Basis(Vector3.UP, randf() * TAU).scaled(Vector3(size.x, size.y, size.x) * randf_range(0.6, 1.25)) if size.x > 0.0 else Basis.from_scale(Vector3.ONE * 0.001)
 	multimesh.set_instance_transform(i, Transform3D(b, Terrain.v3(p, -0.02)))
 	multimesh.set_instance_custom_data(i, Color(1.0 if c >= Terrain.Crop.WHEAT else 0.0, 0, 0, 0))

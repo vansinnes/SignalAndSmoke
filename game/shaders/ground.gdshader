@@ -6,6 +6,10 @@ uniform vec3 tint = vec3(1.0);
 uniform sampler2D fields : filter_nearest, repeat_disable; // columns of field borders, see Terrain.field_map()
 uniform int strips = 0;
 uniform float turn = 0.0;
+uniform vec3 groves[8];   // x, z, radius
+uniform int grove_n = 0;
+uniform vec3 yards[4];    // the same for farmsteads
+uniform int yard_n = 0;
 float h(vec2 p) { p = fract(p * vec2(123.34, 345.45)); p += dot(p, p + 34.345); return fract(p.x * p.y); }
 float ns(vec2 p) {
 	vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
@@ -47,6 +51,20 @@ void fragment() {
 			if (crop == 3) f = mix(vec3(0.165, 0.125, 0.050), vec3(0.235, 0.185, 0.080), ns(q * 1.3) * 0.65 + furrow * 0.35);
 			// a strip of grass is left along every border
 			c = mix(c, f, smoothstep(1.0, 1.9, edge) * (1.0 - far));
+		}
+	}
+	// trodden earth around a farm
+	for (int i = 0; i < yard_n; i++) {
+		float d = length(q - yards[i].xy) + (ns(q * 0.22) - 0.5) * 9.0;
+		c = mix(mix(vec3(0.150, 0.122, 0.088), vec3(0.215, 0.180, 0.132), ns(q * 0.5)), c, smoothstep(yards[i].z * 0.8, yards[i].z * 1.1, d));
+	}
+	// the floor of a grove: moss, old leaves and shade
+	for (int i = 0; i < grove_n; i++) {
+		float d = length(q - groves[i].xy);
+		if (d < groves[i].z + 8.0) {
+			d += (ns(q * 0.12) - 0.5) * 9.0 + (ns(q * 0.7) - 0.5) * 2.5;
+			vec3 f = mix(vec3(0.030, 0.042, 0.013), vec3(0.092, 0.060, 0.026), smoothstep(0.3, 0.75, ns(q * 0.45) * 0.6 + ns(q * 2.9) * 0.4));
+			c = mix(f, c, smoothstep(groves[i].z - 3.5, groves[i].z + 3.0, d));
 		}
 	}
 	// dirt road across the field

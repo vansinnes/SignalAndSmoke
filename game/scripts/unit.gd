@@ -95,6 +95,9 @@ var to_cover := false      # on his way to a fence
 var salvo := 0             # volley and charge: 0 closing in, 1 waiting to fire, 2 firing
 var salvo_t := 0.0
 var drive := Vector2.ZERO  # current speed of the whole unit
+var in_grove := false      # among trees: slower, harder to hit, no cavalry charge
+var going := 1.0           # what that leaves of its speed
+var by_house := false      # so near a house that the men must walk round it
 
 # --- colours
 var bearer := 0
@@ -779,6 +782,9 @@ func _think(dt: float) -> void:
 	recent = maxf(0.0, recent - recent * 0.22 * dt)
 	under_fire += dt
 	form_t += dt
+	in_grove = Terrain.wooded(anchor)
+	going = 1.0
+	if in_grove: going = Config.GROVE_RIDE if kind == Kind.CAV else (Config.GROVE_GUNS if at_guns() else Config.GROVE_WALK)
 	disobey = maxf(0.0, disobey - dt)
 	if officer_down > 0.0:
 		officer_down -= dt
@@ -848,6 +854,7 @@ func _think(dt: float) -> void:
 	think_t -= dt
 	if think_t <= 0.0:
 		think_t = 0.5
+		by_house = Terrain.house_near(anchor, 40.0)
 		var old := target
 		target = battle.pick_target(self)
 		if target and old == null and form == Form.LINE:
@@ -1119,6 +1126,7 @@ func _ride_to(p: Vector2, sp: float, dt: float) -> float:
 	if l < 1.0:
 		drive = Vector2.ZERO
 		return l
+	sp *= going
 	if _turn(d / l, dt, sp * 2.0) > 0.7: sp *= 0.4
 	drive = d / l * minf(sp, l / dt)
 	anchor += drive * dt
@@ -1484,6 +1492,7 @@ func _march(dt: float) -> void:
 	var d := goal - anchor
 	var l := d.length()
 	var sp := top_speed()
+	sp *= going
 	var want := goal_face
 	if l > 14.0:
 		var dn := d / l
@@ -1518,6 +1527,8 @@ func _charge(dt: float) -> void:
 	var sp := lerpf(top_speed(), top, clampf(charge_t / 3.0, 0.0, 1.0))
 	if kind == Kind.CAV and g > 110.0:
 		sp = Config.CAV_TROT * 1.3
+	if in_grove and kind == Kind.CAV: charge_t = 0.0   # no room to gather speed
+	sp *= going
 	if _turn(d.normalized(), dt, sp * 2.0) > 0.7: sp *= 0.4
 	anchor += d.normalized() * sp * dt
 	if kind == Kind.CAV:
@@ -1537,7 +1548,8 @@ func _charge(dt: float) -> void:
 	if g < 1.0:
 		var f := foe
 		enter_melee(f)
-		if kind == Kind.CAV and f.form != Form.SQUARE:
+		if kind == Kind.CAV and in_grove: pass   # they come in at a walk, that frightens nobody
+		elif kind == Kind.CAV and f.form != Form.SQUARE:
 			f.morale -= Config.CHARGE_SHOCK * (1.0 - 0.6 * f.cover) + (Config.CHARGE_FLANK if d.normalized().dot(f.face) > -0.3 else 0.0)
 		elif kind == Kind.INF:
 			f.morale -= 6.0
@@ -1588,6 +1600,8 @@ func tick(dt: float) -> void:
 	var cavalry := kind == Kind.CAV
 	var walk := top_speed()
 	var fast := Config.CAV_CHARGE * 1.1 if cavalry else Config.RUN
+	walk *= going
+	fast *= going
 	var lead := Vector2.ZERO
 	if state == St.MOVE:
 		var gd := goal - anchor
@@ -1771,6 +1785,11 @@ func tick(dt: float) -> void:
 			hop[i] = hp - dt
 			if hp <= dt and not cavalry: v *= 0.7
 		p += v * dt
+		if by_house:
+			var free := Terrain.outside(p)
+			if free != p:
+				v = (v + (free - p) / dt).limit_length(fast)
+				p = free
 		var fc := F[i].lerp(look_dir, 0.35).normalized()
 		if fc == Vector2.ZERO: fc = look_dir if look_dir != Vector2.ZERO else face
 		P[i] = p
@@ -1876,6 +1895,7 @@ func _guns(dt: float) -> void:
 			var hit := Terrain.panel_between(g.pos, g.pos + step.normalized() * 1.6)
 			if not hit.is_empty(): battle.break_fence(hit)
 		g.pos += step
+		if by_house: g.pos = Terrain.outside(g.pos)
 		g.kick = maxf(0.0, g.kick - dt * 0.7)
 		var gf := face
 		if on_foot: gf = g.face

@@ -63,10 +63,13 @@ static func build() -> void:
 	FG.resize(N * N)
 	FG.fill(0)
 	cols.clear(); rows.clear(); crops.clear()
+	woods.clear(); houses.clear(); yards.clear()
 	match kind:
 		"farmland": _farm(rng)
 		"plains": _loose_fences(rng, rng.randi_range(5, 8), 0.15)
 		"hills": _loose_fences(rng, rng.randi_range(5, 8), 0.75)
+	if kind == "farmland": _farmsteads(rng)
+	if kind != "classic": _groves(rng)
 
 static func _shape(rng: RandomNumberGenerator) -> void:
 	hills.clear()
@@ -164,16 +167,171 @@ static func _fence(rng: RandomNumberGenerator, a: Vector2, b: Vector2, stone: bo
 			var q := cell(a + d * k + side * o)
 			if FG[q] == 0: FG[q] = FA.size()
 
+# ---------------------------------------------------------------- groves and farmsteads
+
 # groves on the field: x, z, radius. Whoever stands inside is hard to see
 static var woods: Array[Vector3] = []
+# buildings and haystacks on the field, as round things you can't walk or see through: x, z, radius, height
+static var houses: Array[Vector4] = []
+static var yards: Array[Vector3] = []     # the trodden ground of each farmstead: x, z, radius
+const HOUSE := Vector2(6.9, 6.5)          # radius and height of the farmhouse model
+const STACK := Vector2(2.3, 3.6)
+## Where the armies stand when nobody moves them, for the side at +z. Groves and farms leave these places alone.
+const POST := Vector2(8, 172)
+const STARTS: Array[Vector2] = [Vector2(-84, 105), Vector2(-42, 105), Vector2(0, 105), Vector2(42, 105), Vector2(84, 105), Vector2(-150, 125), Vector2(150, 125), Vector2(-24, 152), Vector2(24, 152), Vector2(-55, 185), Vector2(55, 185), Vector2(-60, 185), Vector2(60, 185)]
+
+## Some between the armies, and as many on your half as on his.
+static func _groves(rng: RandomNumberGenerator) -> void:
+	var each := 2 if kind == "hills" else 1
+	var middle := rng.randi_range(1 if kind == "farmland" else 0, {plains = 2, hills = 2, farmland = 3}[kind])
+	for k in middle:
+		_try_places(rng, rng.randf_range(17, 27), 24.0, func(r: float) -> Vector2:
+			# spread over the front, and not all on one side of the centre line
+			var m := (k - (middle - 1) * 0.5) * 130.0
+			return Vector2(m + rng.randf_range(-110, 110), rng.randf_range(8, 48) * (1.0 if k % 2 == 0 else -1.0) if middle > 1 else rng.randf_range(-15, 15)).clamp(Vector2(-280 + r, -60), Vector2(280 - r, 60)), true)
+	for k in each:
+		var size := rng.randf_range(23, 33)
+		var fore := rng.randf() < 0.6     # beside the army, or far back
+		for z: float in ([1.0, -1.0] if rng.randf() < 0.5 else [-1.0, 1.0]):
+			_try_places(rng, size + rng.randf_range(-1, 1), 24.0, func(r: float) -> Vector2:
+				return Vector2(rng.randf_range(-280 + r, 280 - r), (rng.randf_range(62, 175) if fore else rng.randf_range(120, 292 - r)) * z), true)
+	for w in woods: _clear_fences(Vector2(w.x, w.y), w.z + 2.0)
+
+## One farm in the middle, or one on each half.
+static func _farmsteads(rng: RandomNumberGenerator) -> void:
+	var two := rng.randf() < 0.6
+	for z: float in ([1.0, -1.0] if two else [0.0]):
+		_try_places(rng, 17.0, 14.0, func(_r: float) -> Vector2:
+			return Vector2(rng.randf_range(-215, 215), rng.randf_range(35, 200) * z if two else rng.randf_range(-45, 45)), false)
+	for y in yards: _clear_fences(Vector2(y.x, y.y), y.z)
+
+## Look for a free place, and make the thing smaller if there is none.
+static func _try_places(rng: RandomNumberGenerator, r: float, room: float, pick: Callable, grove: bool) -> void:
+	for attempt in 400:
+		if grove and attempt % 80 == 79: r = maxf(r - 2.5, 16.0)
+		var p: Vector2 = pick.call(r)
+		if not _is_free(p, r, room):
+			continue
+		if grove:
+			woods.append(Vector3(p.x, p.y, r))
+			if _posts_see(): return
+			woods.pop_back()
+		else:
+			var had := houses.size()
+			_farmstead(rng, p)
+			if _posts_see():
+				yards.append(Vector3(p.x, p.y, r))
+				return
+			houses.resize(had)
+
+static func _farmstead(rng: RandomNumberGenerator, p: Vector2) -> void:
+	var a := rng.randf() * TAU
+	var d := Vector2.from_angle(a)
+	var s := rng.randf_range(0.7, 0.8)
+	houses.append(Vector4(p.x - d.x * 6.5, p.y - d.y * 6.5, HOUSE.x, HOUSE.y))
+	houses.append(Vector4(p.x + d.x * 9.5, p.y + d.y * 9.5, HOUSE.x * s, HOUSE.y * s))
+	for k: float in [1.0, -1.0]:
+		s = rng.randf_range(0.85, 1.05)
+		var q := p + d.rotated(PI * 0.5 * k + rng.randf_range(-0.2, 0.2)) * rng.randf_range(11.5, 14.0)
+		houses.append(Vector4(q.x, q.y, STACK.x * s, STACK.y * s))
+
+static func _is_free(p: Vector2, r: float, room: float) -> bool:
+	for z: float in [1.0, -1.0]:
+		if p.distance_to(Vector2(POST.x, POST.y * z)) < r + 46.0: return false
+		for s in STARTS:
+			if p.distance_to(Vector2(s.x, s.y * z)) < r + 22.0: return false
+	var y := p.y - r - 8.0
+	while y < p.y + r + 8.0:
+		if p.distance_to(Vector2(road_x(y), y)) < r + 6.0: return false
+		y += 4.0
+	for o: Vector3 in woods + yards:
+		if p.distance_to(Vector2(o.x, o.y)) < r + o.z + room: return false
+	return true
+
+## Can both signal posts see the flags of all their units where the armies start?
+static func _posts_see() -> bool:
+	for z: float in [1.0, -1.0]:
+		var top := v3(Vector2(POST.x, POST.y * z), 7.4)
+		for s in STARTS:
+			if in_trees(top, v3(Vector2(s.x, s.y * z), 4.4)) > Config.GROVE_VIEW * 0.6 or behind_house(top, v3(Vector2(s.x, s.y * z), 4.4)): return false
+	return true
+
+static func _clear_fences(c: Vector2, r: float) -> void:
+	for f in FA.size():
+		for k in FP[f].size():
+			if (FA[f] + FD[f] * (k + 0.5) * PANEL).distance_to(c) < r + PANEL * 0.5: FP[f][k] = 0
 
 static func wooded(p: Vector2) -> bool:
 	for w in woods:
 		if p.distance_squared_to(Vector2(w.x, w.y)) < w.z * w.z: return true
 	return false
 
+## Between which parts of the line from a to b, 0 to 1, it is inside a circle. (1, 0) if it never is.
+static func _chord(a: Vector2, d: Vector2, c: Vector2, r: float) -> Vector2:
+	var m := a - c
+	var dd := d.length_squared()
+	var b := m.dot(d)
+	var q := b * b - dd * (m.length_squared() - r * r)
+	if q <= 0.0 or dd < 0.01:
+		return Vector2(1, 0)
+	q = sqrt(q)
+	return Vector2(maxf((-b - q) / dd, 0.0), minf((-b + q) / dd, 1.0))
+
+## How many metres of the line from a to b go through trees, below the tops.
+static func in_trees(a: Vector3, b: Vector3) -> float:
+	var sum := 0.0
+	var a2 := Vector2(a.x, a.z)
+	var d := Vector2(b.x, b.z) - a2
+	for w in woods:
+		var t := _chord(a2, d, Vector2(w.x, w.y), w.z)
+		if t.x >= t.y:
+			continue
+		# height over the tree tops at both ends and in the middle, straight lines between
+		var over := PackedFloat32Array()
+		for k: float in [t.x, (t.x + t.y) * 0.5, t.y]:
+			var p := a.lerp(b, k)
+			over.append(p.y - at(p.x, p.z) - Config.TREE_TOP)
+		var low := 0.0
+		for k in 2:
+			var u := minf(over[k], over[k + 1])
+			var v := maxf(over[k], over[k + 1])
+			low += 1.0 if v <= 0.0 else (0.0 if u >= 0.0 else -u / (v - u))
+		sum += low * 0.5 * (t.y - t.x) * d.length()
+	return sum
+
+## Does a house stand between a and b?
+static func behind_house(a: Vector3, b: Vector3) -> bool:
+	var a2 := Vector2(a.x, a.z)
+	var d := Vector2(b.x, b.z) - a2
+	for h in houses:
+		var t := _chord(a2, d, Vector2(h.x, h.y), h.z * 0.8)
+		if t.x < t.y:
+			var p := a.lerp(b, (t.x + t.y) * 0.5)
+			if p.y < at(h.x, h.y) + h.w * 0.85: return true
+	return false
+
+## Nobody walks through a wall: the nearest place outside the houses.
+static func outside(p: Vector2) -> Vector2:
+	for h in houses:
+		var d := p - Vector2(h.x, h.y)
+		var l := d.length_squared()
+		if l < h.z * h.z: return Vector2(h.x, h.y) + (d / sqrt(l) if l > 0.0001 else Vector2.RIGHT) * h.z
+	return p
+
+static func house_near(p: Vector2, r: float) -> bool:
+	for h in houses:
+		if p.distance_squared_to(Vector2(h.x, h.y)) < (r + h.z) * (r + h.z): return true
+	return false
+
+## Does a ball at c hit a house?
+static func hits_house(c: Vector3) -> bool:
+	for h in houses:
+		if Vector2(c.x - h.x, c.z - h.y).length_squared() < h.z * h.z * 0.8 and c.y < at(h.x, h.y) + h.w: return true
+	return false
+
 ## Can b be seen from a? Hills and groves block the view. Smoke is checked separately, by Smoke.sight.
 static func clear_view(a: Vector3, b: Vector3) -> bool:
+	if in_trees(a, b) > Config.GROVE_VIEW or behind_house(a, b): return false
 	var steps := maxi(2, int(a.distance_to(b) / 6.0))
 	for k in range(1, steps):
 		var p := a.lerp(b, float(k) / steps)
@@ -272,8 +430,10 @@ static func jump(p: Vector2, v: Vector2) -> float:
 	return -1.0
 
 static func crop(p: Vector2) -> int:
-	if cols.is_empty():
+	if cols.is_empty() or wooded(p):
 		return Crop.GRASS
+	for y in yards:
+		if p.distance_squared_to(Vector2(y.x, y.y)) < y.z * y.z: return Crop.GRASS
 	var q := p.rotated(-turn)
 	for c in rows.size():
 		if q.x >= cols[c] and q.x < cols[c + 1]:
