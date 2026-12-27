@@ -198,6 +198,7 @@ func _look_around() -> void:
 			u.seen_n = u.n
 			u.seen_morale = u.morale
 			u.seen_t = time
+	scenery.open_groves(units)
 
 func strength(s: int) -> float:
 	var c := 0
@@ -411,6 +412,7 @@ func shoot(u: Unit, i: int, p: Vector2, dir: Vector2) -> void:
 	elif t.at_guns(): c *= 0.4
 	if u.morale < Config.SHAKEN: c *= 0.8
 	if t.cover > 0.0 and dir.dot(t.face) < -0.4: c *= 1.0 - Config.COVER * t.cover
+	if t.in_grove: c *= 1.0 - Config.GROVE_COVER
 	if randf() < c:
 		var j := randi() % t.n
 		if t.pos[j].distance_to(t.anchor) < t.half_w + 20.0:
@@ -522,6 +524,7 @@ func fire_cannon(u: Unit, g: Dictionary) -> bool:
 	sfx.play("cannon", mz, 0.0, 0)
 	if u.aim_point == Vector2.INF and t and t.active() and (u.ammo == "canister" or (u.ammo == "auto" and l < Config.CANISTER_RANGE)):
 		for k in 24:
+			if t.in_grove and randf() < Config.GROVE_COVER: continue
 			if t.n > 0 and randf() < Config.CANISTER_HITS * Config.skill(u.side) * exp(-l / 70.0) * (1.0 - Config.COVER * t.cover if dir.dot(t.face) < -0.4 else 1.0):
 				t.kill(randi() % t.n, p, true)
 				u.kills_total += 1
@@ -579,6 +582,11 @@ func _balls(dt: float) -> void:
 				smoke.puff(c, Vector2(v.x, v.z) * 0.02, 0.9, 2, time)
 				smoke.puff(c + Vector3(v.x, 6.0, v.z) * 0.006, Vector2(v.x, v.z) * 0.02, 0.8, 2, time)
 				sfx.play("dirt", c)
+		# a trunk or a wall ends its flight. Gunners in a grove have cleared a lane for their guns
+		if not b.dug and (Terrain.hits_house(c) or c.y < gh + Config.TREE_TOP and randf() * Config.GROVE_BALL < a.distance_to(c) and b.u.anchor.distance_to(Vector2(c.x, c.z)) > Config.GROVE_LANE and Terrain.wooded(Vector2(c.x, c.z))):
+			b.dug = true
+			for k in 5: smoke.puff(c + Vector3(randf() - 0.5, randf() - 0.5, randf() - 0.5) * 1.5, Vector2(b.v.x, b.v.z) * 0.01, randf_range(0.6, 1.2), 2, time)
+			sfx.play("dirt", c, 2.0)
 		if c.y < gh + 2.3:
 			var a2 := Vector2(a.x, a.z)
 			var c2 := Vector2(c.x, c.z)

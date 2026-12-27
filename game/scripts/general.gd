@@ -108,6 +108,7 @@ func step(dt: float) -> void:
 	speed = move_toward(speed, top, (9.0 if top > speed else 14.0) * dt)
 	pos += face * speed * dt
 	pos = pos.clamp(Vector2(-370, -320), Vector2(370, 320))
+	pos = Terrain.outside(pos)
 	var want := pos + Vector2(-face.y, face.x) * 2.4 - face * 1.6
 	var d := want - fpos
 	var fv := d.limit_length(maxf(speed * 1.25, 4.0) * dt * 1.0) if d.length() > 0.25 else Vector2.ZERO

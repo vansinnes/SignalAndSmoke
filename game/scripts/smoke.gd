@@ -90,4 +90,6 @@ func sight(a: Vector3, b: Vector3, maxd := Config.FLAG_RANGE) -> String:
 		if p.y < g + SMOKE_TOP:
 			sum += at(p.x, p.z)
 	last_sum = sum
+	if Terrain.in_trees(a, b) > Config.GROVE_VIEW: return "trees in the way"
+	if Terrain.behind_house(a, b): return "a house in the way"
 	return "smoke in the way" if sum > Config.SMOKE_BLOCK else ""

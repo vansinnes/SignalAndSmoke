@@ -85,6 +85,16 @@ const TIRED_HEART := 0.35      # and how fast it gets its courage back
 
 static func high_aim(edge: float) -> float: return 1.0 + edge * (HIGH_AIM if edge > 0.0 else LOW_AIM)
 
+# groves
+const TREE_TOP := 7.0          # metres. Lines of sight and cannon balls above this pass over the trees
+const GROVE_VIEW := 22.0       # metres of trees you can still see through
+const GROVE_WALK := 0.75       # how fast infantry gets on between the trees,
+const GROVE_RIDE := 0.45       # cavalry, which cannot charge in there either,
+const GROVE_GUNS := 0.35       # and cannons
+const GROVE_COVER := 0.35      # share of musket and canister hits the trees take
+const GROVE_BALL := 6.0        # metres a cannon ball flies among trees, on average, before a trunk stops it
+const GROVE_LANE := 14.0      # gunners among the trees clear this much in front of their guns
+
 # fences
 const COVER := 0.55            # how much a stone wall lowers the chance to be hit from the front. Rails do 3/4 of it
 const COVER_REACH := 10.0      # officers use a fence this close
