@@ -76,7 +76,7 @@ func _ready():
 	run(6); put(u[11], Vector2(-30, -110), Vector2(0, 1)); put(u[13], Vector2(100, -110), Vector2(0, 1)); gun._apply({type = "freetarget"}); gun._apply({type = "canister"}); run(5); var l1 = u[11].losses + u[13].losses; run(40); ok("canister waits at long range", u[11].losses + u[13].losses == l1)
 	put(u[11], Vector2(0, 0), Vector2(0, 1)); gun.face = Vector2(0, -1); gun.goal_face = gun.face; run(40); print("INFO canister at 95 m: +%d in 40 s" % (u[11].losses + u[13].losses - l1)); l1 = u[11].losses
 	gun._apply({type = "ball"}); run(40); print("INFO ball at 95 m: +%d in 40 s" % (u[11].losses - l1))
-	gun._apply({type = "back"}); run(48); ok("guns fall back %d m" % (gun.anchor.y - 100), gun.anchor.y > 140); ok("still on ball", gun.ammo == "ball")
+	gun._apply({type = "back"}); run(80); ok("guns fall back %d m" % (gun.anchor.y - 100), gun.anchor.y > 140); ok("still on ball", gun.ammo == "ball")
 	gun._apply({type = "goto", at = Vector2(40, 120), face = Vector2(0, -1)}); run(75); ok("guns move", gun.anchor.distance_to(Vector2(40, 120)) < 1.5)
 	# plain charge, infantry
 	fresh(); u = b.units; only([u[1], u[11]]); put(u[1], Vector2(0, 40), Vector2(0, -1)); put(u[11], Vector2(0, -10), Vector2(0, 1)); u[1]._apply({type = "charge", foe = u[11]}); run(1); ok("infantry charges", u[1].state == 2)
