@@ -63,7 +63,7 @@ void pose(int st, float age, float sw, float seed, out float a, out vec3 o, out 
 		else { rt = vec3(0.04, 1.02 + q, -0.17); lt = vec3(-0.06, 1.05 - q, -0.17); }
 		return;
 	}
-	if (st == 4) {
+	if (st == 4 || st == 14) {
 		a = 0.03; o = vec3(0.5 + seed * 0.3, 0.2, 0.0);
 		rt = vec3(0.62, 1.15 + seed * 0.6, 0.0); lt = vec3(-0.58, 1.75 - seed * 0.7, 0.0);
 		return;
@@ -112,6 +112,14 @@ void vertex() {
 	bool lying = st == 4 || st == 12;
 	if (lying) { age = now - INSTANCE_CUSTOM.y - INSTANCE_CUSTOM.z; v = vec2(0.0); }
 	float sp = length(v);
+	// 14 thrown down by a horse, 15 getting up again. An age of 20 and more means he fell on his face
+	float fallen = 0.0, fall_dir = 1.0, toss = 0.0;
+	if (st == 14 || st == 15) {
+		if (age >= 20.0) { age -= 20.0; fall_dir = -1.0; }
+		sp = 0.0;
+		if (st == 14) { fallen = clamp(age / 0.42, 0.0, 1.0); toss = sin(3.14159 * fallen); fallen *= fallen; }
+		else fallen = 1.0 - smoothstep(0.0, 0.65, age);
+	}
 	float seed = clamp((length(MODEL_MATRIX[1].xyz) - 0.94) / 0.12, 0.0, 1.0);
 	int part = int(UV2.x + 0.5);
 	int slot = int(UV.x + 0.5);
@@ -124,6 +132,7 @@ void vertex() {
 		float sw = sin(ph) * amp;
 		// kneel: 0 standing, 1 right knee on the ground
 		float kneel = st == 8 || st == 13 ? smoothstep(0.05, 0.55, age) : (st == 9 ? 1.0 - smoothstep(0.0, 0.42, age) : 0.0);
+		if (st == 15) kneel = smoothstep(0.1, 0.45, age) * (1.0 - smoothstep(0.55, 0.9, age));
 		// hopping a fence: spring, knees up, land
 		float hk = st == 11 || st == 2 ? clamp(age / 0.7, 0.0, 1.0) : 0.0;
 		float air = sin(3.14159 * hk);
@@ -145,6 +154,7 @@ void vertex() {
 			else if (kind < 1.5) bend = left ? 0.38 + 0.28 * w1 : 0.22 + 0.22 * w2;
 			else bend = left ? 0.95 + 0.16 * w1 : 0.85 + 0.18 * w2;
 			bend *= wk;
+			if (st == 14) bend += (left ? 0.75 : 0.25) * toss + (left ? 0.45 : 0.1) * fallen * step(0.0, fall_dir);
 			bend += (left ? 1.35 : 1.2) * sin(3.14159 * clamp(left ? hk * 1.15 : hk * 1.15 - 0.15, 0.0, 1.0));
 			float lift = (left ? cos(ph) : -cos(ph)) * amp;
 			if (part > 2) rx(p, n, vec3(0.0, 0.48, 0.0), -max(0.0, lift) * 1.5 - 0.06 * amp - 1.5 * kneel - bend * 1.45);
@@ -155,7 +165,7 @@ void vertex() {
 			pose(st, age, sw, st == 12 ? kind : seed, a, o, rt, lt);
 			if (age < 0.45 && st != 4 && st != 5 && st != 12) {
 				float a0; vec3 o0; vec3 r0; vec3 l0;
-				pose((st == 3 || st == 8) ? 1 : (st == 1 ? 3 : (st == 9 ? 8 : 0)), 0.0, sw, seed, a0, o0, r0, l0);
+				pose((st == 3 || st == 8) ? 1 : (st == 1 ? 3 : (st == 9 ? 8 : (st == 15 ? 4 : 0))), 0.0, sw, seed, a0, o0, r0, l0);
 				float k = smoothstep(0.0, 0.45, age);
 				a = mix(a0, a, k); o = mix(o0, o, k); rt = mix(r0, rt, k); lt = mix(l0, lt, k);
 			}
@@ -169,6 +179,10 @@ void vertex() {
 		p.y += abs(cos(ph)) * amp * 0.07 - amp * 0.05 - 0.42 * kneel + 0.88 * air;
 		if (part != 1 && part != 2 && part != 6 && part != 7) rx(p, n, vec3(0.0, 0.9 + 0.88 * air, 0.0), -0.30 * air - (st == 13 ? 0.16 * kneel : 0.0));
 		if (run && part != 1 && part != 2 && part != 6 && part != 7) rx(p, n, vec3(0.0, 0.9, 0.0), -0.16);
+		if (fallen > 0.0) {
+			rx(p, n, vec3(0.0), 1.5 * fall_dir * fallen);
+			p.y += 0.16 * fallen + 0.5 * toss;
+		}
 		if (lying) {
 			float f = clamp(age / (0.45 + seed * 0.4), 0.0, 1.0); f *= f;
 			rx(p, n, vec3(0.0), (seed > 0.5 || st == 12 ? 1.5 : -1.5) * f);

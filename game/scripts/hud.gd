@@ -311,6 +311,7 @@ func _cards(w: float, h: float) -> void:
 				elif u.flag_down > 0.0: st = "FLAG DOWN"
 				elif u.state == Unit.St.HOLD and u.hold_fire: st = "Holding fire"
 				elif u.state == Unit.St.HOLD and u.target: st = "Firing at %d m" % int(u.gap(u.target))
+				elif u.state == Unit.St.BREAK: st = ["Breaking through!", "Riding clear", "Reforming"][u.brk]
 				elif u.state == Unit.St.SKIRMISH: st = ["Waiting to dash", "Dashing in!", "Pistols!", "Riding out"][u.sk_phase]
 				elif u.state == Unit.St.MOVE and u.own_turn: st = "Turning to face"
 				elif u.state == Unit.St.HOLD and u.loose_t > 0.0: st = "Forming up again"

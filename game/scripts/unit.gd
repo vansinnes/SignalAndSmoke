@@ -18,6 +18,8 @@ const A_PISTOL := 10.0
 const A_HOP := 11.0      # over a fence
 const A_HOP_RUN := 2.0   # the same without a weapon, for men who run away
 const A_CROUCH := 13.0   # behind a fence, waiting
+const A_DOWN := 14.0     # thrown to the ground by a horse
+const A_UP := 15.0       # and getting up again
 
 var battle: Node
 var side := 0
@@ -106,6 +108,20 @@ var salvo_t := 0.0
 var drive := Vector2.ZERO  # current speed of the whole unit
 var in_grove := false      # among trees: slower, harder to hit, no cavalry charge
 var thick := 1.0           # what that leaves of its speed
+# --- riding through a formation, see _impact
+var brk := 0               # 0 ploughing in, 1 riding clear, 2 reforming
+var brk_t := 0.0
+var charge_v := 0.0        # speed of the charge right now
+var rush := Vector2.ZERO   # the way they ride
+var far_side := 0.0        # where the ranks they hit end, measured along rush
+var imp_loss := 0.0        # speed a rider loses for every man he hits
+var imp_floor := 0.0       # but never below this
+var imp_price := 0.0       # chance that hitting a man brings the horse down
+var stuck_t := 0.0         # how long this hand to hand fight has lasted
+var pull_at := 10.0        # riders who get nowhere turn back after this long
+var clear_look := 0.0      # riding clear: next time they look out for others in the way
+var brunt := Vector2.ZERO  # where the riders came from who are now in among his men
+var reel := 0.0            # ridden through: seconds until the ranks are closed again
 var by_house := false      # so near a house that the men must walk round it
 
 # --- colours
@@ -156,6 +172,8 @@ var flee := PackedByteArray()
 var ident := PackedInt32Array()
 var kills := PackedInt32Array()
 var hop := PackedFloat32Array()   # seconds left of a jump over a fence
+var down := PackedFloat32Array()  # above 0: seconds until a man who was thrown down stands again. Below 0: staggering
+var push := PackedFloat32Array()  # riders: speed left while ploughing in, below 0 for one who was stopped
 var coat := PackedByteArray()   # 1 = came up from the reserve, still in his greatcoat
 
 # --- places in the formation
@@ -247,6 +265,8 @@ func setup(b: Node, s: int, k: Kind, nm: String, at: Vector2, f: Vector2, count:
 func add_man(p: Vector2, f: Vector2, sk: float, nv: float, id: int, rl: float, kl := 0, ct := 0) -> void:
 	coat.append(ct)
 	hop.append(0.0)
+	down.append(0.0)
+	push.append(0.0)
 	pos.append(p)
 	vel.append(Vector2.ZERO)
 	mface.append(f)
@@ -434,6 +454,7 @@ func kill(i: int, from: Vector2, cannon := false, by_general := false) -> void:
 	under_fire = 0.0
 	var drain := Config.LOSS_DRAIN + recent * 0.035
 	var dir := (from - anchor).normalized()
+	if brunt != Vector2.ZERO and state == St.MELEE: dir = brunt
 	if form != Form.SQUARE and state != St.ROUT and dir.dot(face) < 0.35:
 		drain *= Config.FLANK_MULT
 	if cannon:
@@ -473,6 +494,7 @@ func _remove(i: int) -> void:
 		fire_at[i] = fire_at[l]; skill[i] = skill[l]; nerve[i] = nerve[l]; anim[i] = anim[l]
 		age[i] = age[l]; height[i] = height[l]; slot[i] = slot[l]; opp[i] = opp[l]
 		flee[i] = flee[l]; ident[i] = ident[l]; kills[i] = kills[l]; coat[i] = coat[l]; hop[i] = hop[l]
+		down[i] = down[l]; push[i] = push[l]
 		if slot[i] < man_at.size() and man_at[slot[i]] == l:
 			man_at[slot[i]] = i
 		if bearer == l:
@@ -480,6 +502,7 @@ func _remove(i: int) -> void:
 	pos.resize(l); vel.resize(l); mface.resize(l); reload.resize(l); fire_at.resize(l)
 	skill.resize(l); nerve.resize(l); anim.resize(l); age.resize(l); height.resize(l)
 	slot.resize(l); opp.resize(l); flee.resize(l); ident.resize(l); kills.resize(l); coat.resize(l); hop.resize(l)
+	down.resize(l); push.resize(l)
 	n = l
 
 ## Reserves: men leave this unit and run to fill the gaps in another.
@@ -494,6 +517,7 @@ func send_men_to(t: Unit) -> int:
 	for j in k:
 		var i := n - 1
 		t.add_man(pos[i], mface[i], skill[i], nerve[i], ident[i], reload[i], kills[i], 1)
+		t.down[t.n - 1] = down[i]
 		_remove(i)
 	t.morale = minf(avg + 7.0, t.morale_cap())
 	t.redress()
@@ -577,6 +601,9 @@ func _apply(o: Dictionary) -> void:
 		return
 	if disobey > 0.0 and o.type != "charge":
 		orders.append({o = o, t = disobey})
+		return
+	if state == St.BREAK and (brk < 2 or o.type in ["charge", "flank", "attack", "skirmish"]) and not o.type in SIDE_ORDERS:
+		orders.append({o = o, t = 1.0})   # first they must get clear and find their places again
 		return
 	var fighting := state == St.MELEE
 	if o.type in ["attack", "flank", "stand", "vcharge"]: plan = {attack = "attack", flank = "flank", stand = "hold", vcharge = "vcharge"}[o.type]
@@ -819,12 +846,16 @@ func dashing() -> bool:
 
 ## Does this cavalry look as if it is about to hit someone? Skirmishers fool people here.
 func menacing() -> bool:
-	return state == St.CHARGE or state == St.FLANK or dashing()
+	return state == St.CHARGE or state == St.FLANK or dashing() or ploughing()
+
+## Riding into and through the ranks of an enemy at this moment?
+func ploughing() -> bool:
+	return state == St.BREAK and brk == 0
 
 ## How fast the whole unit is moving right now.
 func pace() -> float:
 	if state == St.CHARGE: return charge_speed()
-	if state == St.PURSUE or state == St.SKIRMISH or state == St.FLANK or state == St.GUARD: return drive.length()
+	if state in [St.PURSUE, St.SKIRMISH, St.FLANK, St.GUARD, St.BREAK]: return drive.length()
 	return top_speed() if state == St.MOVE else 0.0
 
 ## Gap in metres between the edges of two formations.
@@ -866,6 +897,7 @@ func _think(dt: float) -> void:
 	recent = maxf(0.0, recent - recent * 0.22 * dt)
 	under_fire += dt
 	form_t += dt
+	if reel > 0.0: _reel(dt)
 	in_grove = Terrain.wooded(anchor)
 	thick = 1.0
 	if in_grove: thick = Config.GROVE_RIDE if kind == Kind.CAV else (Config.GROVE_GUNS if at_guns() else Config.GROVE_WALK)
@@ -905,7 +937,7 @@ func _think(dt: float) -> void:
 	if state == St.MELEE and foe:
 		gain -= 1.0 + 2.0 * clampf(float(foe.n) / maxf(n, 1) - 0.8, 0.0, 1.5)
 		if foe.kind == Kind.CAV and kind != Kind.CAV and form != Form.SQUARE:
-			gain -= 1.2
+			gain -= 1.2 * (1.0 if foe.heavy() else 1.0 - smoothstep(Config.WAVERING, Config.SHAKEN, morale))
 	if flag_down > 0.0: gain -= 0.5
 	if gain > 0.0: gain *= 1.0 - Config.TIRED_HEART * tired
 	if not battle.led(side):
@@ -967,7 +999,7 @@ func _think(dt: float) -> void:
 
 	# --- closing ranks
 	dress_t += dt
-	if lost_since_dress > 0 and dress_t > 6.0 and state != St.MELEE and (lost_since_dress > 7 or under_fire > 6.0) and not at_guns():
+	if lost_since_dress > 0 and dress_t > 6.0 and state != St.MELEE and state != St.BREAK and reel <= 0.0 and (lost_since_dress > 7 or under_fire > 6.0) and not at_guns():
 		redress()
 
 	match state:
@@ -978,7 +1010,8 @@ func _think(dt: float) -> void:
 		St.GUARD: _guard(dt)
 		St.SKIRMISH: _skirmish(dt)
 		St.PURSUE: _pursue(dt)
-	if state in [St.HOLD, St.MOVE, St.GUARD, St.FLANK, St.SKIRMISH, St.PURSUE]:
+		St.BREAK: _break(dt)
+	if state in [St.HOLD, St.MOVE, St.GUARD, St.FLANK, St.SKIRMISH, St.PURSUE] or (state == St.BREAK and brk == 2):
 		var hit: Unit = battle.touching_enemy(self, 1.5)
 		# whoever is charging this unit strikes first, so that his charge counts
 		if hit and not at_guns() and not (hit.state == St.CHARGE and hit.foe == self and hit.gap(self) >= 0.5):
@@ -1441,7 +1474,7 @@ func _loaded() -> float:
 
 ## Infantry carrying out "attack" or "flank": the captain works out the details himself.
 func _run_plan(dt: float) -> void:
-	if kind != Kind.INF or plan == "hold" or plan == "" or state in [St.MELEE, St.CHARGE, St.ROUT] or form == Form.SQUARE or officer_down > 0.0:
+	if kind != Kind.INF or plan == "hold" or plan == "" or state in [St.MELEE, St.CHARGE, St.ROUT] or form == Form.SQUARE or officer_down > 0.0 or reel > 0.0:
 		return
 	plan_t -= dt
 	if plan_foe == null or not plan_foe.active():
@@ -1552,7 +1585,7 @@ func _plan_flank() -> void:
 ## Nobody commands the army. Each officer does what his eyes and his character tell him.
 func _own_mind(dt: float) -> void:
 	mind_t -= dt
-	if mind_t > 0.0 or state in [St.MELEE, St.CHARGE, St.ROUT, St.PURSUE, St.BREAK] or officer_down > 0.0 or form == Form.SQUARE:
+	if mind_t > 0.0 or reel > 0.0 or state in [St.MELEE, St.CHARGE, St.ROUT, St.PURSUE, St.BREAK] or officer_down > 0.0 or form == Form.SQUARE:
 		return
 	mind_t = randf_range(4.0, 8.0) * (1.3 if personality == "cautious" else 1.0)
 	if kind == Kind.CAV and _mind_chase(): return
@@ -2012,10 +2045,11 @@ func _charge(dt: float) -> void:
 	if in_grove and kind == Kind.CAV: charge_t = 0.0   # no room to gather speed
 	sp *= thick
 	if _turn(d.normalized(), dt, sp * 2.0) > 0.7: sp *= 0.4
-	anchor += d.normalized() * _on_ground(sp, d.normalized(), hard) * dt
+	charge_v = _on_ground(sp, d.normalized(), hard)
+	anchor += d.normalized() * charge_v * dt
 	if kind == Kind.CAV:
 		disobey = 4.0 if g < 60.0 else 0.0
-		if g < 9.0 and foe.form == Form.SQUARE and foe.form_t > 4.0 and foe.morale > 25.0:
+		if g < 9.0 and foe.form == Form.SQUARE and foe.form_t > 4.0 and foe.morale > (Config.SQUARE_HEAVY if heavy() else Config.SQUARE_LIGHT):
 			# horses won't ride onto a wall of bayonets
 			morale -= 14.0
 			disobey = 0.0
@@ -2029,13 +2063,11 @@ func _charge(dt: float) -> void:
 			return
 	if g < 1.0:
 		var f := foe
+		if kind == Kind.CAV:
+			_impact(f, d.normalized())
+			return
 		enter_melee(f)
-		var shock := 1.0 + Config.HIGH_SHOCK * edge
-		if kind == Kind.CAV and in_grove: pass   # they come in at a walk, that frightens nobody
-		elif kind == Kind.CAV and f.form != Form.SQUARE:
-			f.morale -= (Config.CHARGE_SHOCK * (1.0 - 0.6 * f.cover) + (Config.CHARGE_FLANK if d.normalized().dot(f.face) > -0.3 else 0.0)) * shock
-		elif kind == Kind.INF:
-			f.morale -= 6.0 * shock
+		f.morale -= 6.0 * (1.0 + Config.HIGH_SHOCK * edge)
 
 func enter_melee(f: Unit) -> void:
 	_caught_loose(f)
@@ -2044,6 +2076,8 @@ func enter_melee(f: Unit) -> void:
 	if f.at_guns() and f.state != St.ROUT: f._leave_guns(null)
 	foe = f
 	state = St.MELEE
+	stuck_t = 0.0
+	pull_at = randf_range(Config.STUCK_MIN, Config.STUCK_MAX)
 	# the lines soon mix, so who came from above is settled here, for as long as this fight lasts
 	var to := (f.anchor - anchor).normalized() * Config.LEAN
 	edge = battle.height_edge(anchor - to, f.anchor + to)
@@ -2052,6 +2086,8 @@ func enter_melee(f: Unit) -> void:
 	if f.state != St.MELEE and f.state != St.ROUT:
 		f.foe = self
 		f.state = St.MELEE
+		f.brunt = Vector2.ZERO
+		f.stuck_t = 0.0
 		f.edge = -edge
 		f.opp.fill(-1)
 		f.fire_at.fill(0.0)
@@ -2077,6 +2113,301 @@ func _melee(_dt: float) -> void:
 		redress()
 	elif anchor.distance_to(foe.anchor) > 70.0:
 		foe = null
+	elif kind == Kind.CAV: _stuck(_dt)
+
+# ---------------------------------------------------------------- the weight of a cavalry charge
+
+## The front riders reach the enemy at speed. Everything that decides how deep they get is worked out here, once.
+func _impact(f: Unit, dir: Vector2) -> void:
+	var v := charge_v * (1.0 - Config.IMPACT_FENCE * f.cover * maxf(0.0, -dir.dot(f.face)))
+	var counter := f.kind == Kind.CAV and f.state == St.CHARGE and f.foe == self
+	var loaded := f._loaded() if f.kind == Kind.INF else 0.0
+	var busy := f.state == St.MELEE
+	var fv := f.charge_v
+	enter_melee(f)
+	if in_grove or v < Config.IMPACT_MIN:
+		return   # they come in at a walk, that frightens nobody
+	_ride_into(f, dir, v, loaded, busy)
+	if counter and f.active() and fv >= Config.IMPACT_MIN:
+		f._ride_into(self, -dir, fv, 0.0, false)
+
+func _ride_into(f: Unit, dir: Vector2, v: float, loaded: float, busy: bool) -> void:
+	var big := heavy()
+	var front := smoothstep(0.25, 0.7, -dir.dot(f.face))
+	if f.form == Form.SQUARE: front = 1.0
+	var steady := smoothstep(Config.IMPACT_WEAK, Config.IMPACT_FIRM, f.morale)
+	var shock := (1.0 + Config.HIGH_SHOCK * edge) * v / Config.CAV_CHARGE
+	if f.kind == Kind.CAV:
+		imp_loss = Config.IMPACT_LOSS_HORSE * (0.7 if big else 1.0)
+		imp_floor = 4.5
+		imp_price = 0.0
+		f.morale -= (Config.IMPACT_SHOCK_HEAVY if big and not f.heavy() else Config.IMPACT_SHOCK_LIGHT) * shock
+	else:
+		# how hard it is to get through these men: 1 is a fresh line that faces them with loaded muskets
+		var hard := lerpf(Config.IMPACT_SOFT, 1.0, steady) * lerpf(Config.IMPACT_SIDE, 1.0, front) * lerpf(Config.IMPACT_EMPTY, 1.0, loaded)
+		hard *= lerpf(0.5, 1.0, clampf(f.n / 100.0, 0.0, 1.0)) * (1.0 - 0.3 * f.tired) * (1.0 - 0.2 * edge)
+		if f.form == Form.COLUMN: hard *= Config.IMPACT_COLUMN
+		if busy or f.reel > 0.0: hard *= Config.IMPACT_BUSY
+		if f.form == Form.SQUARE and f.form_t < 4.0: hard *= 0.8
+		if not big: hard *= Config.IMPACT_LIGHT
+		imp_loss = Config.IMPACT_LOSS * hard
+		imp_floor = Config.CAV_CHARGE * maxf(0.0, Config.IMPACT_FLOOR - hard)
+		imp_price = Config.IMPACT_PRICE * front * steady * lerpf(0.5, 1.0, loaded)
+		f.morale -= ((Config.IMPACT_SHOCK_HEAVY if big else Config.IMPACT_SHOCK_LIGHT) * (1.0 - 0.6 * f.cover) + Config.IMPACT_SHOCK_SIDE * (1.0 - front * (0.4 if f.form == Form.COLUMN else 1.0))) * shock
+	if not busy: f.brunt = -dir
+	state = St.BREAK
+	brk = 0
+	brk_t = 0.0
+	rush = dir
+	face = dir
+	drive = dir * v
+	charge_v = v
+	tired = minf(1.0, tired + Config.IMPACT_TIRES)
+	far_side = -1e9
+	for q in f.pos: far_side = maxf(far_side, minf(q.dot(dir), f.anchor.dot(dir) + f.half_w + 8.0))
+	for i in n: push[i] = v * randf_range(0.88, 1.08)
+	var at := Terrain.v3(anchor, 1.5)
+	battle.sfx.play("horse", at, 3.0, 0)
+	battle.sfx.play("steel", Terrain.v3(f.anchor, 1.5), 3.0, 0)
+	_quake(at, 0.45)
+
+## The ground shakes under anyone who watches from close by.
+func _quake(at: Vector3, k: float) -> void:
+	var near: float = 1.0 - battle.player.cam.position.distance_to(at) / Config.IMPACT_SHAKE_REACH
+	if near > 0.0: battle.player.shake = maxf(battle.player.shake, k * near)
+
+func _break(dt: float) -> void:
+	brk_t += dt
+	disobey = 1.0 if brk < 2 else 0.0
+	match brk:
+		0: _ride_in(dt)
+		1: _ride_clear(dt)
+		2: _reform(dt)
+
+## Every rider keeps going until the men he runs into have taken all his speed.
+func _ride_in(dt: float) -> void:
+	if foe == null or foe.gone or foe.n == 0:
+		_get_clear(1.0)
+		return
+	var f := foe
+	effort = 1.0
+	_plough(f)
+	if gone or n == 0: return
+	var through := 0
+	var riding := 0
+	var c := Vector2.ZERO
+	for i in n:
+		c += pos[i]
+		if pos[i].dot(rush) > far_side + 1.5: through += 1
+		elif push[i] > 0.0: riding += 1
+	anchor = c / n + rush * half_d
+	drive = rush * charge_v * 0.8
+	if f.gone or f.n == 0:
+		_get_clear(1.0)
+	elif f.kind == Kind.CAV:
+		# horse against horse: through each other, then turn round and fight it out
+		if (riding == 0 and brk_t > 1.2) or brk_t > 2.2:
+			if f.active(): enter_melee(f)
+			else: _get_clear(1.0)
+	elif through >= n * Config.IMPACT_THROUGH and (riding < n * 0.15 or brk_t > 4.0):
+		var ours := "The %s ride right through the enemy %s!" % [uname, f.uname]
+		battle.say(side, ours, self)
+		battle.say(f.side, "The enemy %s ride right through the %s!" % [uname, f.uname], f)
+		if f.form == Form.SQUARE: f.morale -= Config.IMPACT_SQUARE   # a square with horsemen inside is lost
+		_get_clear(1.0)
+	elif riding == 0 or brk_t > 7.0:
+		if f.active():
+			battle.say(side, "The %s are stopped in the ranks of the enemy %s" % [uname, f.uname], self)
+			battle.say(f.side, "The %s stops the enemy %s!" % [f.uname, uname], f)
+			enter_melee(f)
+		else: _get_clear(1.0)
+
+# a coarse net over the men in the way, so that a rider only looks at those right in front of him
+static var net_head := PackedInt32Array()
+static var net_next := PackedInt32Array()
+
+func _plough(f: Unit, shove_only := false) -> void:
+	net_head.resize(1024)
+	net_head.fill(-1)
+	net_next.resize(CAP)
+	var fp := f.pos
+	var fd := f.down
+	for j in f.n:
+		if fd[j] == 0.0:
+			var q := fp[j]
+			var c := (int(floorf(q.x * 0.5)) & 31) + (int(floorf(q.y * 0.5)) & 31) * 32
+			net_next[j] = net_head[c]
+			net_head[c] = j
+	var horse := f.kind == Kind.CAV
+	var wide := 0.95 if horse else 0.72
+	for i in range(n - 1, -1, -1):
+		if push[i] <= 0.0 and not shove_only: continue
+		var way := rush
+		if shove_only:
+			if vel[i].length_squared() < 6.0: continue
+			way = vel[i].normalized()
+		var p := pos[i] + way * 0.7
+		var done := false
+		var x0 := int(floorf((p.x - 1.4) * 0.5))
+		var y0 := int(floorf((p.y - 1.4) * 0.5))
+		for cx in range(x0, int(floorf((p.x + 1.4) * 0.5)) + 1):
+			for cy in range(y0, int(floorf((p.y + 1.4) * 0.5)) + 1):
+				var j := net_head[(cx & 31) + (cy & 31) * 32]
+				while j >= 0:
+					var nj := net_next[j]
+					if j < f.n and i < n and f.down[j] == 0.0:
+						var d := f.pos[j] - p
+						var side_off := way.cross(d)
+						if absf(d.dot(way)) < 1.15 and absf(side_off) < wide:
+							if shove_only: f.stagger(j, way.orthogonal() * (-3.0 if side_off > 0.0 else 3.0) + way)
+							elif not _ram(i, j, f, side_off): done = true
+							if f.n == 0 or n == 0: return
+					j = -1 if done else nj
+				if done: break
+			if done: break
+
+## Rider i runs into man j. False when that is the end of his ride.
+func _ram(i: int, j: int, f: Unit, side_off: float) -> bool:
+	var sp := push[i]
+	var at := f.pos[j]
+	var hard := sp / Config.CAV_CHARGE
+	var out := rush.orthogonal() * (-1.0 if side_off > 0.0 else 1.0)
+	var c := (Config.IMPACT_KILL_HEAVY if heavy() else Config.IMPACT_KILL_LIGHT) * hard
+	if f.kind == Kind.CAV:
+		c = Config.IMPACT_KILL_HORSE * hard * (1.0 if heavy() == f.heavy() else (1.5 if heavy() else 0.6))
+	if randf() < c * Config.skill(side):
+		f.kill(j, f.anchor - rush * 40.0)
+		kills[i] += 1
+		kills_total += 1
+	elif f.kind == Kind.CAV:
+		f.stagger(j, f.vel[j] + out * 1.5)
+	elif randf() < Config.IMPACT_THROW * hard:
+		f.throw_down(j, rush * sp * randf_range(0.3, 0.6) + out * randf_range(0.5, 2.5))
+	else:
+		f.stagger(j, out * randf_range(2.5, 4.0) + rush * sp * 0.25)
+	if randf() < 0.3:
+		battle.smoke.puff(Terrain.v3(at, 0.3), rush * 0.5, randf_range(0.6, 1.1), 2, battle.time)
+		var ear := Terrain.v3(at, 1.4)
+		battle.sfx.play(["steel", "cry", "horse", "grunt"][randi() % 4], ear, 0.0, 110)
+		_quake(ear, 0.2)
+	push[i] = maxf(sp - imp_loss * randf_range(0.7, 1.3), imp_floor)
+	if randf() < imp_price * Config.skill(f.side):
+		if j < f.n: f.kills[j] += 1
+		f.kills_total += 1
+		kill(i, at)
+		return false
+	if push[i] < Config.IMPACT_STOP:
+		push[i] = -9.0
+		return false
+	return true
+
+## Knocked off his feet by a horse. He is out of the fight until he stands again.
+func throw_down(j: int, v: Vector2) -> void:
+	down[j] = randf_range(Config.DOWN_MIN, Config.DOWN_MAX)
+	vel[j] = v
+	fire_at[j] = 0.0
+	opp[j] = -1
+	anim[j] = A_DOWN
+	age[j] = 0.0 if v.dot(mface[j]) < 0.0 else 20.0   # 20 and up tells the shader that he falls on his face
+
+func stagger(j: int, v: Vector2) -> void:
+	down[j] = -Config.STAGGER
+	vel[j] = v
+	fire_at[j] = 0.0
+
+## Leave the enemy behind. ahead: 1 rides on past him, -1 turns back the way they came.
+func _get_clear(ahead: float) -> void:
+	var c := Vector2.ZERO
+	for i in n:
+		c += pos[i]
+		push[i] = -randf_range(0.3, 2.2) if push[i] < 0.0 else 0.0
+	state = St.BREAK
+	brk = 1
+	brk_t = 0.0
+	rush *= ahead
+	face = rush
+	anchor = c / maxf(n, 1) + rush * half_d
+	fire_at.fill(0.0)
+	set_form(Form.LINE)
+	# a rallying point with as few enemies around it as possible
+	var from := far_side if foe and ahead > 0.0 else anchor.dot(rush)
+	var least := 1e9
+	for a: float in [0.0, 0.45, -0.45, 0.9, -0.9]:
+		var w := rush.rotated(a)
+		var at := anchor + w * maxf(12.0, from + Config.RALLY_BEYOND + half_d - anchor.dot(rush))
+		at = at.clamp(Vector2(-350, -300), Vector2(350, 300))
+		var bad := absf(a) * 0.5
+		for u: Unit in battle.units:
+			if u.side != side and u != foe and u.active() and battle.vision.sees(side, u):
+				bad += maxf(0.0, 1.0 - u.anchor.distance_to(at) / 60.0) * 3.0
+		if bad < least:
+			least = bad
+			goal = at
+
+func _ride_clear(dt: float) -> void:
+	var left := _ride_to(goal, Config.CAV_CHARGE * Config.RALLY_SPEED, dt)
+	for i in n:
+		if push[i] < 0.0: push[i] = minf(0.0, push[i] + dt)
+	if foe and (foe.gone or foe.n == 0): foe = null
+	if foe and brk_t < 5.0: _plough(foe, true)
+	if foe and brk_t > 2.0: _let_go(foe)
+	clear_look -= dt
+	if clear_look <= 0.0 and brk_t > 1.0:
+		clear_look = 0.4
+		for u: Unit in battle.units:
+			if u.side != side and u != foe and u.active() and not u.ploughing() and gap(u) < 0.5 and u.reel <= 0.0:
+				enter_melee(u)   # they ran into the next line
+				return
+	if left < 3.0 or brk_t > 16.0:
+		if foe: _let_go(foe)
+		foe = null
+		brk = 2
+		brk_t = 0.0
+		drive = Vector2.ZERO
+		push.fill(0.0)
+
+## Turn round, find the ranks again, let the horses blow.
+func _reform(dt: float) -> void:
+	drive = Vector2.ZERO
+	_turn(-rush, dt, Config.CAV_TROT * 2.0)
+	if brk_t > Config.REFORM_MAX or (brk_t > Config.REFORM_MIN and _lined_up()):
+		face = -rush
+		battle.say(side, "The %s have reformed" % uname, self)
+		_settle()
+		# not within reach of muskets that point this way
+		var e: Unit = battle.nearest_enemy(self, 110.0, anchor)
+		if e and e.kind == Kind.INF and gap(e) < 90.0 and (anchor - e.anchor).normalized().dot(e.face) > 0.4:
+			goal = (anchor + (anchor - e.anchor).normalized() * (105.0 - gap(e))).clamp(Vector2(-350, -300), Vector2(350, 300))
+			goal_face = (e.anchor - anchor).normalized()
+			state = St.MOVE
+
+## The men who were ridden over are alone again and have to find their places.
+func _let_go(f: Unit) -> void:
+	if f.state == St.MELEE and f.foe == self:
+		f.foe = null
+		f._settle()
+		if f.kind != Kind.CAV:
+			f.reel = randf_range(Config.REEL_MIN, Config.REEL_MAX)
+			f.form_t = 0.0
+
+func _reel(dt: float) -> void:
+	var was := reel
+	reel = maxf(0.0, reel - dt)
+	if state == St.ROUT: reel = 0.0
+	elif was > Config.REEL_DRESS and reel <= Config.REEL_DRESS and state != St.MELEE: redress()
+	elif reel == 0.0: first_volley = true
+
+## Riders who hack away at a steady formation without getting anywhere pull out and reform.
+func _stuck(dt: float) -> void:
+	stuck_t += dt
+	if stuck_t < (pull_at if morale > Config.STUCK_AFRAID else Config.STUCK_MIN * 0.6) or foe.kind == Kind.CAV or foe.morale < Config.STUCK_STEADY:
+		return
+	battle.say(side, "The %s can't break the enemy %s and pull back" % [uname, foe.uname], self)
+	rush = (foe.anchor - anchor).normalized()
+	if rush == Vector2.ZERO: rush = face
+	far_side = 0.0
+	push.fill(0.0)
+	_get_clear(-1.0)
 
 # ---------------------------------------------------------------- every man
 
@@ -2088,13 +2419,13 @@ func tick(dt: float) -> void:
 		return
 	var r := right()
 	var cavalry := kind == Kind.CAV
-	var walk := top_speed() * going * thick
+	var walk := top_speed() * going * thick * (Config.REEL_WALK if reel > 0.0 else 1.0)
 	var fast := (charge_speed() * 1.1 if cavalry else Config.RUN) * maxf(going, 1.0) * thick
 	var lead := Vector2.ZERO
 	if state == St.MOVE:
 		var gd := goal - anchor
 		if gd.length() > 0.5: lead = gd.normalized() * walk * 0.9
-	elif state in [St.FLANK, St.GUARD, St.SKIRMISH, St.PURSUE]:
+	elif state in [St.FLANK, St.GUARD, St.SKIRMISH, St.PURSUE, St.BREAK]:
 		lead = drive * 0.9
 		walk = maxf(Config.CAV_TROT * 1.6, drive.length() * 1.1)
 	elif state == St.CHARGE and foe:
@@ -2103,6 +2434,14 @@ func tick(dt: float) -> void:
 	var routed := state == St.ROUT
 	var hunting := state == St.PURSUE and loose and foe != null and foe.fleeing()
 	var melee := state == St.MELEE and foe != null and not foe.gone
+	var plough := ploughing()
+	var brawl := state == St.BREAK and foe != null and not foe.gone   # stopped riders fight where they are
+	var brace := melee and not cavalry and foe.ploughing()
+	var lane := Vector2.ZERO
+	if plough and foe:
+		# where the riders must keep to if they want to hit anyone
+		var e := absf(foe.face.cross(rush))
+		lane = Vector2(foe.anchor.cross(rush), lerpf(foe.half_w, foe.half_d, e) + 1.6)
 	var home := Vector2(0, 1) if side == 0 else Vector2(0, -1)
 	var run_dir := home
 	if routed:
@@ -2110,7 +2449,7 @@ func tick(dt: float) -> void:
 		if e: run_dir = (home + (anchor - e.anchor).normalized() * 0.8).normalized()
 	var still := state == St.HOLD and form_t > 1.5
 	var foot := kind == Kind.INF or on_foot
-	var can_shoot := still and foot and (target != null or at_general)
+	var can_shoot := still and foot and reel <= 0.0 and (target != null or at_general)
 	var rate := dt * Config.loading(side) * (1.0 if morale > Config.SHAKEN else 0.72) * (1.0 - Config.TIRED_LOAD * tired)
 	var auto := can_shoot and not hold_fire and plan != "vcharge"
 	var duck := cover > 0.4 and still and (target != null or watch != null)
@@ -2145,7 +2484,14 @@ func tick(dt: float) -> void:
 		var a := anim[i]
 		var ag := age[i] + dt
 		var na := A_IDLE
-		if routed:
+		var dn := down[i]
+		if dn != 0.0: down[i] = maxf(0.0, dn - dt) if dn > 0.0 else minf(0.0, dn + dt)
+		if dn > 0.0 or (dn < 0.0 and not cavalry):
+			# thrown to the ground, or knocked aside: he goes where the horse sent him
+			want = V[i] * 0.72
+			look_dir = F[i]
+			if dn > 0.0: na = A_DOWN if dn > Config.GET_UP else A_UP
+		elif routed:
 			var j := sin(float(ident[i] % 628) * 0.01) * 0.5
 			if finished: j *= 2.6
 			if opp[i] < -1: j += 0.9 if opp[i] == -2 else -0.9
@@ -2163,7 +2509,13 @@ func tick(dt: float) -> void:
 			look_dir = want.normalized()
 			na = A_MELEE if opp[i] >= 0 and opp[i] < foe.n and p.distance_squared_to(foe.pos[opp[i]]) < 30.0 else 7.0
 			if not foe.fleeing(): hunting = false
-		elif melee:
+		elif plough and push[i] > 0.0:
+			want = rush * push[i]
+			var aside := p.cross(rush) - lane.x
+			if absf(aside) > lane.y: want += rush.orthogonal() * -signf(aside) * 3.0
+			look_dir = want.normalized()
+			na = A_MELEE
+		elif melee or (brawl and push[i] < 0.0):
 			var on := foe.n
 			var o := opp[i]
 			var bd := 1e9
@@ -2184,6 +2536,8 @@ func tick(dt: float) -> void:
 				var oq := off[s]
 				dv = anchor + r * oq.x - face * oq.y - p
 				want = dv.limit_length(2.0)
+			elif brace and dl > 3.5:
+				want = Vector2.ZERO   # they brace themselves where they stand
 			elif dl > reach:
 				want = look_dir * (fast if cavalry else Config.RUN * 0.75) * (0.8 + 0.4 * skill[i])
 			else:
@@ -2197,6 +2551,7 @@ func tick(dt: float) -> void:
 					if foe.gone or foe.n == 0:
 						foe = null
 						melee = false
+						brawl = false
 		elif flee[i] == 1:
 			var tt := anchor - face * (24.0 + 14.0 * nerve[i]) + r * (float(ident[i] % 40) - 20.0)
 			want = ((tt - p) * 0.8).limit_length(fast * 0.8)
@@ -2226,8 +2581,8 @@ func tick(dt: float) -> void:
 						reload[i] = Config.PISTOL_RELOAD * randf_range(0.7, 1.2)
 						battle.pistol(self, i, p, look_dir)
 						if foe == null or foe.gone: break
-			elif state == St.CHARGE or state == St.PURSUE:
-				na = A_MELEE if not cavalry else 7.0
+			elif state in [St.CHARGE, St.PURSUE, St.BREAK]:
+				na = A_IDLE if state == St.BREAK and brk == 2 else A_MELEE if not cavalry else 7.0
 			elif foot:
 				var rl := reload[i]
 				var rk := s % ranks
@@ -2276,7 +2631,7 @@ func tick(dt: float) -> void:
 				elif (a == A_CROUCH or (a == A_RISE and ag < 0.4)) and (na == A_IDLE or na == A_AIM): na = A_RISE
 			elif kind == Kind.ART and still and reload[i] >= 0.0:
 				na = A_RELOAD if i % 3 == 0 and target else A_IDLE
-		if na != a: ag = 0.6 if (a == A_CROUCH and na == A_KNEEL) or (a == A_KNEEL and na == A_CROUCH) else 0.0
+		if na != a: ag = 0.6 if (a == A_CROUCH and na == A_KNEEL) or (a == A_KNEEL and na == A_CROUCH) else (20.0 if a == A_DOWN and ag >= 20.0 else 0.0)
 		anim[i] = na
 		age[i] = ag
 		var v := V[i].lerp(want, 0.45)
@@ -2389,9 +2744,10 @@ func _blow(i: int, o: int) -> float:
 	if kind == Kind.CAV:
 		if foe.kind == Kind.CAV: c = 0.16
 		elif foe.form == Form.SQUARE: c = 0.03
-		else: c = Config.SABRE_KILL
+		else: c = Config.SABRE_KILL * lerpf(1.0, Config.SABRE_STEADY, smoothstep(Config.WAVERING, Config.SHAKEN, foe.morale))
+		if heavy() and not foe.heavy(): c *= Config.HEAVY_BLOW
 	elif foe.kind == Kind.CAV:
-		c = 0.22 if form == Form.SQUARE else 0.08
+		c = 0.22 if form == Form.SQUARE else Config.BAYONET_HORSE
 	if foe.at_guns(): c = 0.4
 	if morale < Config.WAVERING: c *= 0.7
 	return c * Config.skill(side) * (1.0 + Config.HIGH_BLOW * edge) * (1.0 - Config.TIRED_BLOW * tired)
@@ -2455,7 +2811,7 @@ func frame(now: float) -> void:
 			ack.rotation.z = sin(now * 7.0) * 0.6
 	var sp := 0.0
 	if state == St.MOVE: sp = top_speed() * going * thick
-	elif state in [St.FLANK, St.GUARD, St.SKIRMISH, St.PURSUE]: sp = drive.length()
+	elif state in [St.FLANK, St.GUARD, St.SKIRMISH, St.PURSUE, St.BREAK]: sp = drive.length()
 	elif state == St.CHARGE: sp = charge_speed()
 	var op := to_world(Vector2(half_w + 1.6, -0.5))
 	if state == St.ROUT and n > 0:

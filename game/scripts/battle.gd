@@ -270,7 +270,7 @@ func cavalry_threat(u: Unit, d := 75.0) -> Unit:
 
 func touching_enemy(u: Unit, g: float) -> Unit:
 	for o in units:
-		if o.side != u.side and o.active() and o.anchor.distance_to(u.anchor) < 80.0 and u.gap(o) < g:
+		if o.side != u.side and o.active() and o.anchor.distance_to(u.anchor) < 80.0 and u.gap(o) < g and not (o.state == Unit.St.BREAK and o.brk < 2):
 			return o
 	return null
 
@@ -362,7 +362,7 @@ func pick_target(u: Unit) -> Unit:
 		if u.form != Unit.Form.SQUARE and dir.dot(u.face) < 0.42:
 			continue
 		var s := g
-		if o.state == Unit.St.MELEE: s += 200.0
+		if o.state == Unit.St.MELEE or o.ploughing(): s += 200.0
 		if o == u.target: s -= 8.0
 		if art and o.kind == Unit.Kind.ART: s += 60.0
 		if art and not lane_clear(u, u.anchor, o.anchor): s += 250.0
@@ -370,7 +370,7 @@ func pick_target(u: Unit) -> Unit:
 		if s < bs and not (_blocked(u, o) if not art else false):
 			bs = s
 			best = o
-	if best and best.state == Unit.St.MELEE:
+	if best and (best.state == Unit.St.MELEE or best.ploughing()):
 		return null
 	return best
 
@@ -648,7 +648,7 @@ func room_at(u: Unit, at: Vector2, f: Vector2, hw := u.half_w) -> bool:
 
 func add_corpse(u: Unit, i: int, _from: Vector2, cannon := false) -> void:
 	var hurt := u.kind != Unit.Kind.CAV and randf() < Config.WOUNDED * (0.45 if cannon else 1.0)
-	fallen.add("reserve" if u.coat[i] == 1 else u.look, u.side, u.pos[i], u.mface[i], u.height[i], time, hurt)
+	fallen.add("reserve" if u.coat[i] == 1 else u.look, u.side, u.pos[i], u.mface[i], u.height[i], time - (3.0 if u.down[i] > 0.0 else 0.0), hurt)
 	var at := Terrain.v3(u.pos[i], 1.4)
 	if player.cam.position.distance_to(at) < 120.0:
 		if u.kind == Unit.Kind.CAV and randf() < 0.3: sfx.play("horse", at, 0.0, 400)
