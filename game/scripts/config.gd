@@ -25,11 +25,11 @@ const LOD_DISTANCE := [13.0, 42.0, 110.0]
 const ZONE := Rect2(-270, 50, 540, 240)
 
 # speeds, metres per second
-const WALK := 2.6
-const RUN := 4.6
-const CAV_TROT := 5.5
-const CAV_CHARGE := 11.0
-const GUN_MOVE := 2.0
+const WALK := 1.5
+const RUN := 3.4
+const CAV_TROT := 3.8
+const CAV_CHARGE := 9.5
+const GUN_MOVE := 1.2
 
 # muskets
 const MUSKET_RANGE := 100.0
@@ -45,7 +45,7 @@ const RANKS_FIRING := 2       # front rank fires and kneels, second fires over i
 const CANNON_RANGE := 430.0
 const CANISTER_RANGE := 100.0  # gunners left to themselves switch to canister inside this
 const CANISTER_REACH := 160.0  # ordered to use canister, they hold fire until someone is this close
-const CANNON_RELOAD := 17.0
+const CANNON_RELOAD := 25.0
 const BALL_MAX_HITS := 4
 const CANISTER_HITS := 0.24     # chance per pellet, 24 pellets
 const BALL_SPEED := 125.0
@@ -55,6 +55,9 @@ const BOUNCE_KEEPS := 0.68     # share of its speed a ball keeps each time
 const BOUNCE_ANGLE_SOFT := 5.0 # the same on ploughed earth
 const GUNS_LOST_AT := 25.0     # an enemy this close and the gunners take up muskets
 const GUNS_BACK_AT := 40.0     # they return to the guns when nobody is this near
+
+# high ground
+const HIGH_GROUND := 6.0       # metres higher for the full advantage
 
 # fences
 const COVER := 0.55            # how much a stone wall lowers the chance to be hit from the front. Rails do 3/4 of it

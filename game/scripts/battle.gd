@@ -23,6 +23,7 @@ var player: Player
 var hud: Hud
 var grass: Grass
 var scenery: Scenery
+var vision := Vision.new()
 var start_men := [0, 0]
 var balls: Array[Dictionary] = []
 var fallen: Fallen
@@ -36,6 +37,7 @@ var ball_mat: ShaderMaterial
 
 func _ready() -> void:
 	randomize()
+	vision.setup(self)
 	Terrain.build()
 	Models.build()
 	ball_mat = Models.material(0, "gunner")
@@ -145,6 +147,7 @@ func _physics_process(dt: float) -> void:
 	# each unit is simulated 20 times a second, a third of them each frame
 	for k in range(frame_i % 3, units.size(), 3):
 		units[k].tick(dt * 3.0)
+	vision.step(dt)
 	_balls(dt)
 	smoke.step(dt)
 	for n in nets:
@@ -219,6 +222,10 @@ func _check_end() -> void:
 			return
 
 # ---------------------------------------------------------------- questions
+
+## -1 to 1: how much higher the shooter or fighter at a stands than the one at b.
+func height_edge(a: Vector2, b: Vector2) -> float:
+	return clampf((Terrain.at(a.x, a.y) - Terrain.at(b.x, b.y)) / Config.HIGH_GROUND, -1.0, 1.0)
 
 func general_near(u: Unit) -> bool:
 	var g := generals[u.side]

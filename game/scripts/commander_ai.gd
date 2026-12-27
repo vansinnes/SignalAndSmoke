@@ -8,8 +8,8 @@ var t := 0.0
 var think := 3.0
 var last := {}
 var reserve_cd := 30.0
-var advance_at := 26.0
-var cav_at := 75.0
+var advance_at := 50.0
+var cav_at := 140.0
 
 func step(dt: float) -> void:
 	t += dt

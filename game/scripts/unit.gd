@@ -88,6 +88,7 @@ var at_general := false    # shooting at the enemy general himself
 var sk_phase := 0          # skirmish: 0 waiting out of reach, 1 dashing in, 2 firing, 3 riding out
 var sk_t := 0.0
 var feint := false
+var tired := 0.0           # 0 fresh, 1 worn out
 var cover := 0.0           # how much of a fence the line has right in front of it, 0 to 1
 var cover_cd := 0.0
 var to_cover := false      # on his way to a fence
@@ -1141,7 +1142,7 @@ func _flank(dt: float) -> void:
 		battle.say(side, "%s has found the flank of the enemy %s!" % [uname, foe.uname], self)
 		begin_charge(foe)
 		return
-	if flank_t > 50.0:
+	if flank_t > 85.0:
 		battle.say(side, "%s could not get around the enemy" % uname, self)
 		foe = null
 		drive = Vector2.ZERO

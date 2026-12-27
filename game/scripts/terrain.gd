@@ -164,6 +164,26 @@ static func _fence(rng: RandomNumberGenerator, a: Vector2, b: Vector2, stone: bo
 			var q := cell(a + d * k + side * o)
 			if FG[q] == 0: FG[q] = FA.size()
 
+# groves on the field: x, z, radius. Whoever stands inside is hard to see
+static var woods: Array[Vector3] = []
+
+static func wooded(p: Vector2) -> bool:
+	for w in woods:
+		if p.distance_squared_to(Vector2(w.x, w.y)) < w.z * w.z: return true
+	return false
+
+## Can b be seen from a? Hills and groves block the view. Smoke is checked separately, by Smoke.sight.
+static func clear_view(a: Vector3, b: Vector3) -> bool:
+	var steps := maxi(2, int(a.distance_to(b) / 6.0))
+	for k in range(1, steps):
+		var p := a.lerp(b, float(k) / steps)
+		if p.y < at(p.x, p.z): return false
+	return true
+
+## How much the ground rises per metre when you go from p in direction dir. Negative is downhill.
+static func slope(p: Vector2, dir: Vector2) -> float:
+	return (at(p.x + dir.x * 6.0, p.y + dir.y * 6.0) - at(p.x - dir.x * 2.0, p.y - dir.y * 2.0)) / 8.0
+
 static func cell(p: Vector2) -> int:
 	return int(clampf((p.y + HALF) / STEP, 0.0, N - 1.01)) * N + int(clampf((p.x + HALF) / STEP, 0.0, N - 1.01))
 

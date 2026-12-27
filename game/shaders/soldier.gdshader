@@ -118,8 +118,8 @@ void vertex() {
 	vec3 p = VERTEX; vec3 n = NORMAL;
 
 	if (part < 20) {
-		bool run = sp > 3.4;
-		float ph = run ? TIME * 11.0 + seed * 6.28 : TIME * 6.6 + seed * 0.7;
+		bool run = sp > 2.7;
+		float ph = run ? TIME * 9.2 + seed * 6.28 : TIME * 4.9 + seed * 0.7;
 		float amp = smoothstep(0.15, 1.6, sp) * (run ? 0.85 : 0.5);
 		float sw = sin(ph) * amp;
 		// kneel: 0 standing, 1 right knee on the ground
@@ -175,8 +175,8 @@ void vertex() {
 			p.y += 0.16 * f;
 		}
 	} else {
-		bool gal = sp > 5.0;
-		float ph = TIME * (gal ? 13.0 : 8.0) + seed * 6.28;
+		bool gal = sp > 4.6;
+		float ph = TIME * (gal ? 11.5 : 6.4) + seed * 6.28;
 		float amp = smoothstep(0.2, 3.0, sp) * (gal ? 0.62 : 0.36);
 		bool lower = part >= 28 && part <= 31;
 		int leg = lower ? part - 7 : part;
