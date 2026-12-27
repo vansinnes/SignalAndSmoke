@@ -145,9 +145,9 @@ func hide_spot(from: Vector2, wing: float, reach: float, eyes: Array[Vector2]) -
 	for p in spots:
 		var depth := p.dot(fwd)
 		var out := p.x * wing
-		if out < 85.0 or out > 270.0 or depth > 30.0 or depth < -130.0 or p.distance_to(from) > reach:
+		if out < 85.0 or out > 270.0 or depth > -12.0 or depth < -130.0 or p.distance_to(from) > reach:
 			continue
-		# far forward and not too far out is where a blow from the side starts best
+		# well forward but on his own side, and not too far out is where a blow from the side starts best
 		var s := depth * 0.12 - absf(out - 160.0) * 0.06 - p.distance_to(from) * 0.05 + (6.0 if Terrain.wooded(p) else 0.0)
 		if s > bs and hidden(p, eyes, 14.0):
 			bs = s
