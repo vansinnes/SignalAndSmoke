@@ -13,7 +13,7 @@ const HINTS := ["Look at an enemy, hold Q and push up: Attack.",
 const GOLD := Color(1, 0.82, 0.3)
 var art: Texture2D
 var waiting: Array[String] = []
-var kept: Array = []        # holds what is loaded until the battle takes over
+static var kept: Array = []  # holds everything in memory, so menus and battles open quickly
 var total := 1
 var t := 0.0
 var shown := 0.0
@@ -30,10 +30,12 @@ func _ready() -> void:
 		ResourceLoader.load_threaded_request(p)
 
 func _everything() -> Array[String]:
-	var out: Array[String] = ["res://main.tscn", "res://shaders/soldier.gdshader", "res://shaders/smoke.gdshader", "res://shaders/ground.gdshader", "res://shaders/flag.gdshader"]
-	for side in 2:
+	var out: Array[String] = ["res://main.tscn", "res://menu.tscn", "res://shaders/soldier.gdshader", "res://shaders/smoke.gdshader", "res://shaders/ground.gdshader", "res://shaders/flag.gdshader"]
+	for nat: String in Nations.ORDER + ["xx"]:
+		if nat != "xx": out.append("res://art/flags/%s.png" % nat)
 		for k in ["line", "grenadier", "light", "reserve", "gunner", "officer", "signalman", "hussar", "dragoon", "general", "aide", "finial"]:
-			out.append("res://models/%s.glb" % Models.key(k, side))
+			var file := "res://models/%s_%s.glb" % [k, nat]
+			if Models.shape("%s_%s" % [k, nat]) == "%s_%s" % [k, nat] and ResourceLoader.exists(file): out.append(file)
 	for f in ["cannon", "cannonball", "tower", "tree_0", "tree_1", "tree_2", "fence", "wall", "farmhouse", "haystack"]:
 		out.append("res://models/%s.glb" % f)
 	for nm: String in Sfx.COUNT:
@@ -60,10 +62,9 @@ func _process(dt: float) -> void:
 
 func _leave() -> void:
 	shown = 1.0
-	# draw "Forming the lines" once before the field is built, which takes a moment
 	await get_tree().process_frame
 	await get_tree().process_frame
-	get_tree().change_scene_to_file("res://main.tscn")
+	get_tree().change_scene_to_file("res://menu.tscn")
 
 func _draw() -> void:
 	var s := size
@@ -80,7 +81,7 @@ func _draw() -> void:
 	var y := s.y - 34.0
 	draw_string_outline(f, Vector2(60, y - 18), hint, HORIZONTAL_ALIGNMENT_LEFT, -1, 18, 4, Color(0, 0, 0, 0.7))
 	draw_string(f, Vector2(60, y - 18), hint, HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color(0.93, 0.87, 0.74))
-	var what := "Forming the lines" if leaving else "Loading"
+	var what := "Ready" if leaving else "Loading"
 	draw_string(f, Vector2(s.x - 360, y - 18), what, HORIZONTAL_ALIGNMENT_RIGHT, 300, 18, GOLD)
 	draw_rect(Rect2(60, y, s.x - 120, 5), Color(0, 0, 0, 0.6))
 	draw_rect(Rect2(60, y, (s.x - 120) * shown, 5), GOLD)

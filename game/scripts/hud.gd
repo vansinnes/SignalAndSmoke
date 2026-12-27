@@ -3,7 +3,23 @@ class_name Hud extends Control
 
 const PAPER := Color(0.93, 0.87, 0.74)
 const INK := Color(0.07, 0.075, 0.08, 0.72)
+const KEYS := [["W A S D", "Ride, Shift to gallop"], ["Right mouse", "Spyglass"], ["Left mouse", "Sabre"], ["E", "Rally the men around you"], ["", ""],
+		["1 to 9", "Choose a unit, 0 for all infantry"], ["Tap Q", "Choose the unit you look at"], ["Hold Q", "Order wheel: push the mouse, let go"], ["Esc", "Let go of the chosen units, then menu"], ["", ""],
+		["Space", "Pause to think"], ["Tab", "Half speed"], ["M", "Move the signal post here"], ["F", "Manual drill, if you want it"]]
+const TIPS := ["Look at an enemy, hold Q and push up: Attack. That is most of it.",
+		"Your officers do the rest. They advance, line up, open fire,",
+		"cover their flanks, charge a wavering enemy and form square.",
+		"",
+		"Every order travels by flag: your flagman, the signal post, the unit.",
+		"Hills, distance and smoke can stop it. After a while a rider is sent.",
+		"Close to a unit you simply shout.",
+		"",
+		"Pin the enemy from the front, then send someone round his flank.",
+		"Muskets: deadly at 25 m, fair at 50 m, poor at 100 m.",
+		"A company near a fence takes cover behind it. Cannon balls break fences.",
+		"You can be shot. Without you the officers act alone and lose heart."]
 var battle: Battle
+var menu_rect := Rect2()   # the button back to the main menu
 var font: Font
 var lines: Array = []
 var hurt := 0.0
@@ -267,7 +283,7 @@ func _deploy(w: float, h: float) -> void:
 	var d := battle.player.deploy
 	_wind(Vector2(w - 240, h - 210), d.yaw)
 	txt(Vector2(0, 44), "Place your army", 32, PAPER, HORIZONTAL_ALIGNMENT_CENTER, w)
-	txt(Vector2(0, 70), "%s. Press N for another field. Stay inside the gold box, the enemy deploys in the red one." % Terrain.TITLES[Terrain.kind], 16, Color(PAPER, 0.85), HORIZONTAL_ALIGNMENT_CENTER, w)
+	txt(Vector2(0, 70), "%s against %s. %s. Press N for another field. Stay inside the gold box, the enemy deploys in the red one." % [Nations.of(0).title, Nations.of(1).title, Terrain.TITLES[Terrain.kind]], 16, Color(PAPER, 0.85), HORIZONTAL_ALIGNMENT_CENTER, w)
 	_tags()
 	for t: Array in [[battle.generals[0].pos, "You"], [battle.nets[0].post, "Signal post"]]:
 		var p := Terrain.v3(t[0], 9.0)
@@ -300,31 +316,17 @@ func _title(w: float, h: float) -> void:
 	var y := h * 0.5 - 300.0
 	txt(Vector2(x, y + 40), "Smoke and Signal" if battle.time == 0.0 else "Paused", 54)
 	txt(Vector2(x, y + 82), "You command by flag. No unit knows what you want until its own flag answers.", 20, Color(PAPER, 0.85))
-	var a := [["W A S D", "Ride, Shift to gallop"], ["Right mouse", "Spyglass"], ["Left mouse", "Sabre"], ["E", "Rally the men around you"], ["", ""],
-		["1 to 9", "Choose a unit, 0 for all infantry"], ["Tap Q", "Choose the unit you look at"], ["Hold Q", "Order wheel: push the mouse, let go"], ["Esc", "Let go of the chosen units, then menu"], ["", ""],
-		["Space", "Pause to think"], ["Tab", "Half speed"], ["M", "Move the signal post here"], ["F", "Manual drill, if you want it"]]
 	var yy := y + 136.0
-	for l: Array in a:
+	for l: Array in KEYS:
 		txt(Vector2(x, yy), l[0], 17, Color(1, 0.82, 0.3))
 		txt(Vector2(x + 130, yy), l[1], 17)
 		yy += 27
-	var tips := ["Look at an enemy, hold Q and push up: Attack. That is most of it.",
-		"Your officers do the rest. They advance, line up, open fire,",
-		"cover their flanks, charge a wavering enemy and form square.",
-		"",
-		"Every order travels by flag: your flagman, the signal post, the unit.",
-		"Hills, distance and smoke can stop it. After a while a rider is sent.",
-		"Close to a unit you simply shout.",
-		"",
-		"Pin the enemy from the front, then send someone round his flank.",
-		"Muskets: deadly at 25 m, fair at 50 m, poor at 100 m.",
-		"A company near a fence takes cover behind it. Cannon balls break fences.",
-		"You can be shot. Without you the officers act alone and lose heart."]
 	yy = y + 136.0
-	for t: String in tips:
+	for t: String in TIPS:
 		txt(Vector2(x + 500, yy), t, 17, Color(PAPER, 0.92))
 		yy += 27
 	txt(Vector2(x, y + 530), "Click to place your army" if battle.time == 0.0 else "Click or press Esc to continue", 26, Color(1, 0.82, 0.3))
+	_menu_button(Vector2(x + 780, y + 498))
 
 func _end_screen(w: float, h: float) -> void:
 	draw_rect(Rect2(0, 0, w, h), Color(0.03, 0.04, 0.05, 0.6))
@@ -354,3 +356,11 @@ func _end_screen(w: float, h: float) -> void:
 	if hero != "":
 		txt(Vector2(x, y + 44), "Bravest man standing: " + hero, 18)
 	txt(Vector2(x, y + 96), "Click to fight again", 26, Color(1, 0.82, 0.3))
+	_menu_button(Vector2(x + 400, y + 66))
+
+func _menu_button(p: Vector2) -> void:
+	menu_rect = Rect2(p, Vector2(220, 46))
+	var over := menu_rect.has_point(get_viewport().get_mouse_position())
+	draw_rect(menu_rect, Color(0.62, 0.45, 0.13) if over else Color(0.2, 0.17, 0.1, 0.95))
+	draw_rect(menu_rect, Color(1, 0.82, 0.3), false, 2)
+	txt(p + Vector2(0, 30), "Main menu", 20, PAPER, HORIZONTAL_ALIGNMENT_CENTER, 220)

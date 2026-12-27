@@ -4,6 +4,10 @@ A Napoleonic battle game where every order travels by flag. Made with Godot 4.8.
 
 ![Smoke and Signal](game/art/splash.png)
 
+![The main menu](docs/main_menu.jpg)
+
+![A farmland battlefield](docs/farmland.jpg)
+
 ![The order wheel](docs/order_wheel.jpg)
 
 ## Play
@@ -20,7 +24,8 @@ Download `SignalAndSmoke.exe` from [Releases](../../releases) and run it. You ne
 | `game/` | The Godot project. Its own [README](game/README.md) explains the rules and which file does what |
 | `game/blender/` | The Blender file with all models, and the script that exports them to the game |
 | `game/test/` | Automatic tests and practice battles |
-| `tools/models/` | Python code that builds the models |
+| `tools/models/` | Python code that builds the models. `nations.py` says what every army wears |
+| `tools/art/` | Python code that draws the flags |
 | `tools/sounds/` | Python code that builds the sounds |
 | `docs/` | Pictures |
 

@@ -75,12 +75,15 @@ def tack(m, rank):
         m.box(26, STEEL, (x * .365, .815, -.115), (.055, .008, .050), .004)
     if m.lod == 0: m.tube(20, LEATHER, [around(-.30, a, .012) for a in range(95, 266, 17)], .018, n=6)
 
-def rider(m, kind, nat):
+def rider(m, kind, nat, spec=None):
     lift = V(0, .66, .05); m.xf = lambda p: p + lift
-    P.coat(m, nat, "hussar" if kind in ("hussar", "aide") else "light", 26)
+    braid = kind == "hussar" and (spec is None or spec["cut"] != "lapel")   # Bavaria's light horse had no hussar dress
+    P.coat(m, nat, "hussar" if braid or kind == "aide" else "light", 26, cut=spec and spec["cut"], lapel=spec and spec["lapel"])
     P.head(m, 26, moustache=kind != "general")
-    if kind == "hussar":
-        P.shako(m, nat, 26, plume=2) if nat == 0 else busby(m)
+    if spec: import nations; nations.hat(m, spec, 26)
+    if kind == "hussar" and not braid: P.crossbelts(m, one=1, part=26)
+    elif kind == "hussar":
+        if not spec: P.shako(m, nat, 26, plume=2) if nat == 0 else busby(m)
         for k in range(m.seg(11, 0)):
             y = 1.04 + k * .037; w = 24 + 2.2 * k
             m.tube(26, LACE, [P.S.at(y, a, .007) for a in (-w, -w / 2, 0, w / 2, w)], .0065, n=5)
@@ -94,13 +97,14 @@ def rider(m, kind, nat):
             for r in range(1, 7): m.tube(26, LACE, [G[r][0] * V(1.05, 1, 1), G[r][3] * V(1.05, 1, 1)], .006, n=5, sub=1)
         P.sash(m, PLUME, 26)
     elif kind == "dragoon":
-        P.helmet(m, 26); P.crossbelts(m, one=1, part=26)
+        if not spec: P.helmet(m, 26)
+        P.crossbelts(m, one=1, part=26)
     elif kind == "aide":
-        busby(m) if nat == 0 else P.shako(m, 1, 26, plume=2)
+        if not spec: busby(m) if nat == 0 else P.shako(m, 1, 26, plume=2)
         for k in range(m.seg(9, 0)): m.tube(26, LACE, [P.S.at(1.05 + k * .045, a, .007) for a in (-30, -15, 0, 15, 30)], .0065, n=5)
         P.crossbelts(m, one=1, part=26, col=LACE)
     else:
-        P.bicorne(m, 26, gold=1, along=0 if nat == 0 else 1, plume=1); P.sash(m, LACE, 26)
+        P.bicorne(m, 26, gold=1, along=0 if nat == 0 else 1, plume=1) if not spec else None; P.sash(m, LACE, 26)
         m.sheet(26, PLUME, P.S.band([(1.462, 118), (1.45, 62), (1.36, 34), (1.22, 4), (1.08, -34), (.99, -72)], .075, .016, 30), .008)
         if m.lod == 0:
             for x, y in ((-24, 1.30), (-34, 1.27)):

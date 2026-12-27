@@ -155,7 +155,8 @@ def legs(m, trouser=LEGS, gaiter=BLACK, high=1, y0=0):
         # shoe
         m.limb(ps, BOOT, [((x, .036, .062), .030, .032), ((x, .046, .035), .040, .044), ((x, .048, -.03), .043, .046), ((x, .036, -.10), .046, .034), ((x, .028, -.155), .038, .026), ((x, .022, -.182), .018, .016)], n=12, n1=5, sub=2, p=2.5)
 
-def coat(m, nat, kind="line", part=0):
+def coat(m, nat, kind="line", part=0, cut=None, lapel=None):
+    cut = cut or ("lapel" if nat == 0 else "lace")
     m.stack(part, COAT, TORSO, n=22, n1=9, sub=3, p=2.3)
     m.stack(part, FACING, [(1.455, .072, .072, .006), (1.49, .066, .068, .004), (1.535, .064, .067, .000)], n=16, n1=7, sub=2, caps=(0, 1))
     if kind == "greatcoat":
@@ -178,13 +179,19 @@ def coat(m, nat, kind="line", part=0):
             m.sheet(part, COAT, tail, .012)
             m.sheet(part, FACING, [[tail[i][0] + V(0, 0, .010), tail[i][0] * .6 + tail[i][2] * .4 + V(0, 0, .010) + V(sx * -.001, 0, 0)] if i > 0 else [tail[i][0] + V(0, 0, .010), tail[i][0] + V(sx * .004, 0, .010)] for i in range(7)], .007)
             m.sheet(part, COAT, S.patch(.885, .985, sx * 28, sx * 100, .006, 3, 6), .010)
-        if nat == 0 and kind != "hussar":
+        if cut == "lapel" and kind != "hussar":
             # white or coloured lapels meeting down the chest
-            m.sheet(part, WHITE if kind == "line" else FACING, S.patch(1.065, 1.43, -1, 1, .006, 8, 9, lambda t: 20 + 26 * t ** 1.5), .008)
+            m.sheet(part, lapel if lapel is not None else (WHITE if kind == "line" else FACING), S.patch(1.065, 1.43, -1, 1, .006, 8, 9, lambda t: 20 + 26 * t ** 1.5), .008)
             if m.lod == 0:
                 m.tube(part, FACING, [S.at(y, 0, .012) for y in np.linspace(1.065, 1.43, 6)], .004, n=5)
                 for sx in (-1, 1):
                     for k in range(6): m.ball(part, BRASS, S.at(1.09 + k * .061, sx * (17 + 24 * (k / 5) ** 1.5), .013), .009, n=8)
+        elif cut in ("double", "single") and kind != "hussar":
+            # plain coat closed to the neck, one or two rows of buttons, piped down the edge
+            if m.lod == 0:
+                m.tube(part, FACING, [S.at(y, 3 if cut == "single" else 12, .006) for y in np.linspace(1.03, 1.43, 7)], .005, n=5)
+                for sx in ((-1, 1) if cut == "double" else (0,)):
+                    for k in range(7): m.ball(part, BRASS, S.at(1.06 + k * .056, sx * (15 + 2.2 * k), .008), .010, n=8)
         elif kind != "hussar":
             for k in range(m.seg(8, 0)):
                 y = 1.05 + k * .050; w = 17 + 1.6 * k

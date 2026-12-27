@@ -6,6 +6,11 @@ A Napoleonic battle where every order travels by flag. Made for Godot 4.8.
 1. Open Godot, choose Import, and pick `project.godot` in this folder.
 2. Press F5.
 
+## Choosing the armies
+The main menu lets you pick your army, the enemy and the kind of field. Eight armies, each dressed as in one year:
+France 1807, Britain 1812, Austria 1809, Prussia 1813, Russia 1812, Spain 1808, Sweden 1813 and Bavaria 1809 for the
+German states (there was no Germany yet). They differ in uniforms, flags and names, not in strength.
+
 ## Before the battle
 You place your army inside the gold box, seen from above. Drag units with the left button, or
 hold the right button and draw the line they should form. You and the signal post can be dragged too.
@@ -45,6 +50,11 @@ Every battle gets a new field: grass plains, hill country or farmland. Press N w
 - Officers put their men behind a fence or stone wall within 10 m when an enemy is in sight. A wall roughly halves
   the losses from musketry in front (`COVER`), rails help a little less. It does nothing against a flank attack.
 
+## Cannon balls
+A ball that comes in low skips off the ground and flies on, up to five times, and kills all the way. If it hits the
+ground too steeply it digs in: over 13 degrees, or 7 on ploughed earth (`BOUNCE_ANGLE`). Slopes count, so a bank
+facing the guns stops balls.
+
 ## Guns under attack
 When an enemy comes within 25 m the gunners leave the guns, take up muskets and fight like infantry.
 They go back to the guns when nobody is near any more.
@@ -79,6 +89,8 @@ Runs slowly in heavy smoke? Lower `SMOKE` in `scripts/config.gd`.
 | `scripts/general.gd` | The general, his flagman, rally and sabre |
 | `scripts/commander_ai.gd` | The enemy general |
 | `scripts/battle.gd` | Army setup (`_army`), shooting, cannons, victory |
+| `scripts/menu.gd` | The main menu |
+| `scripts/nations.gd`, `art/flags/` | The armies: names, texts and flags |
 | `scripts/terrain.gd` | Makes the fields: hills, road, crops, fences |
 | `scripts/scenery.gd` | Ground, fences, trees and farms you see |
 | `scripts/player.gd` | Camera, keys and orders |
@@ -87,7 +99,7 @@ Runs slowly in heavy smoke? Lower `SMOKE` in `scripts/config.gd`.
 | `scripts/hud.gd` | Everything on screen |
 | `scripts/sfx.gd`, `sounds/` | Sounds. Replace an .ogg with your own to change one |
 | `scripts/models.gd` | Loads the Blender models and picks the detail level |
-| `scripts/palettes.gd` | Uniform colours for every unit in both armies |
+| `scripts/palettes.gd` | Uniform colours for every unit in every army |
 | `scripts/fallen.gd` | The dead on the field |
 | `shaders/soldier.gdshader` | All soldier and horse animation |
 

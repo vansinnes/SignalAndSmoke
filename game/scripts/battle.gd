@@ -82,12 +82,13 @@ func _ready() -> void:
 func _army(s: int, z: float) -> void:
 	var f := Vector2(0, -z)
 	var m := -f.y  # mirror so unit 1 is always on its own left
-	var line := ["1st Grenadiers", "2nd Line", "3rd Line", "4th Line", "5th Light"]
+	var line := ["1st Grenadiers", "2nd Line", "3rd Line", "4th Line", Nations.of(s).light]
+	var cav: Array = Nations.of(s).cav
 	var c := Config.MEN_PER_UNIT
 	for i in 5:
 		_unit(s, Unit.Kind.INF, line[i], Vector2((i - 2) * 42.0 * m, 105 * z), f, c, [1.2, 0.95, 0.95, 0.95, 1.05][i], i + 1, ["grenadier", "line", "line", "line", "light"][i])
-	_unit(s, Unit.Kind.CAV, "Hussars", Vector2(-150 * m, 125 * z), f, Config.RIDERS_PER_UNIT, 1.05, 6, "hussar")
-	_unit(s, Unit.Kind.CAV, "Dragoons", Vector2(150 * m, 125 * z), f, Config.RIDERS_PER_UNIT, 1.1, 7, "dragoon")
+	_unit(s, Unit.Kind.CAV, cav[0], Vector2(-150 * m, 125 * z), f, Config.RIDERS_PER_UNIT, 1.05, 6, "hussar")
+	_unit(s, Unit.Kind.CAV, cav[1], Vector2(150 * m, 125 * z), f, Config.RIDERS_PER_UNIT, 1.1, 7, "dragoon")
 	_unit(s, Unit.Kind.ART, "Battery", Vector2(-24 * m, 152 * z), f, Config.GUNS_PER_BATTERY * Config.CREW_PER_GUN, 1.1, 8, "gunner")
 	_unit(s, Unit.Kind.INF, "1st Reserve", Vector2(-55 * m, 185 * z), f, c, 0.8, 9, "reserve")
 	_unit(s, Unit.Kind.INF, "2nd Reserve", Vector2(60 * m, 185 * z), f, c, 0.8, 9, "reserve")
@@ -530,7 +531,7 @@ func fire_cannon(u: Unit, g: Dictionary) -> bool:
 	node.mesh = Models.lods("cannonball")[1]
 	node.material_override = ball_mat
 	add_child(node)
-	balls.append({p = mz, v = Vector3(off.x * Config.BALL_SPEED, vy, off.y * Config.BALL_SPEED), side = u.side, u = u, node = node, hits = 0})
+	balls.append({p = mz, v = Vector3(off.x * Config.BALL_SPEED, vy, off.y * Config.BALL_SPEED), side = u.side, u = u, node = node, hits = 0, bounces = 0, dug = false})
 	return true
 
 ## A great rolling bank: a jet from the muzzle, a cloud along the ground, and a puff at the vent.
@@ -555,10 +556,22 @@ func _balls(dt: float) -> void:
 		var gh := Terrain.at(c.x, c.z)
 		if c.y < gh + 0.1:
 			c.y = gh + 0.1
-			b.v = Vector3(b.v.x * 0.72, absf(b.v.y) * 0.4 + 0.8, b.v.z * 0.72)
-			smoke.puff(c, Vector2.ZERO, 0.9, 2, time)
-			smoke.puff(c + Vector3(0.4, 0.2, 0.3), Vector2.ZERO, 0.7, 2, time)
-			sfx.play("dirt", c)
+			# a ball that comes in low skips off the ground and flies on, one that comes in steep digs in
+			var v: Vector3 = b.v
+			var up := Vector3(Terrain.at(c.x - 1.0, c.z) - Terrain.at(c.x + 1.0, c.z), 2.0, Terrain.at(c.x, c.z - 1.0) - Terrain.at(c.x, c.z + 1.0)).normalized()
+			var into := -v.dot(up)
+			var graze := rad_to_deg(asin(clampf(into / maxf(v.length(), 1.0), -1.0, 1.0)))
+			var soft := Terrain.crop(Vector2(c.x, c.z)) == Terrain.Crop.PLOUGH
+			if graze > (Config.BOUNCE_ANGLE_SOFT if soft else Config.BOUNCE_ANGLE) or b.bounces >= Config.BOUNCES or v.length() < 35.0:
+				b.dug = true
+				for k in 7: smoke.puff(c + Vector3(randf_range(-0.6, 0.6), randf() * 1.2, randf_range(-0.6, 0.6)), Vector2(v.x, v.z) * 0.01, randf_range(0.8, 1.6), 2, time)
+				sfx.play("dirt", c, 3.0)
+			else:
+				b.bounces += 1
+				if into > 0.0: b.v = (v + up * into) * (0.74 if soft else 0.84) + up * maxf(into * randf_range(0.5, 0.75), 2.2)
+				smoke.puff(c, Vector2(v.x, v.z) * 0.02, 0.9, 2, time)
+				smoke.puff(c + Vector3(v.x, 6.0, v.z) * 0.006, Vector2(v.x, v.z) * 0.02, 0.8, 2, time)
+				sfx.play("dirt", c)
 		if c.y < gh + 2.3:
 			var a2 := Vector2(a.x, a.z)
 			var c2 := Vector2(c.x, c.z)
@@ -583,7 +596,7 @@ func _balls(dt: float) -> void:
 				g.hurt(80.0)
 		b.p = c
 		b.node.position = c
-		if Vector2(b.v.x, b.v.z).length() < 32.0 or b.hits >= Config.BALL_MAX_HITS or absf(c.x) > 420.0 or absf(c.z) > 420.0:
+		if b.dug or Vector2(b.v.x, b.v.z).length() < 32.0 or b.hits >= Config.BALL_MAX_HITS or absf(c.x) > 420.0 or absf(c.z) > 420.0:
 			b.node.queue_free()
 			balls.remove_at(i)
 

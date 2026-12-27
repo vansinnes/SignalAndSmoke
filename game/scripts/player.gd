@@ -91,8 +91,13 @@ func _unhandled_input(e: InputEvent) -> void:
 	elif e is InputEventMouseButton and e.pressed:
 		if not battle.running:
 			if e.button_index == MOUSE_BUTTON_LEFT:
-				if battle.over:
+				if battle.hud.menu_rect.has_point(e.position):
 					Engine.time_scale = 1.0
+					get_tree().change_scene_to_file("res://menu.tscn")
+				elif battle.over:
+					Engine.time_scale = 1.0
+					Terrain.want = Nations.field
+					Battle.straight_in = true
 					get_tree().reload_current_scene()
 				else: start()
 		elif e.button_index == MOUSE_BUTTON_LEFT:

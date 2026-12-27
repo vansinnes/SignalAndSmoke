@@ -88,7 +88,7 @@ func _decide(u: Unit) -> Dictionary:
 	if u.kind == Unit.Kind.CAV:
 		# one unit guards the infantry against your cavalry, the other looks for a flank
 		var foe_cav: bool = battle.units.any(func(f: Unit) -> bool: return f.side != side and f.kind == Unit.Kind.CAV and f.active())
-		if u.uname == "Dragoons" and foe_cav and t < cav_at + 110.0:
+		if u.look == "dragoon" and foe_cav and t < cav_at + 110.0:
 			return {type = "counter"} if t > 32.0 and u.state == Unit.St.HOLD and not u.guard else {}
 		# tease your line before the real attack
 		if t > 38.0 and t < cav_at and u.state == Unit.St.HOLD and u.morale > 60.0 and e.kind == Unit.Kind.INF:

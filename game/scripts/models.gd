@@ -10,10 +10,20 @@ static func build() -> void:
 	shader = load("res://shaders/soldier.gdshader")
 
 static func key(kind: String, side: int) -> String:
-	return kind + ("_fr" if side == 0 else "_co")
+	return kind + "_" + ("fr" if kind in ["tree", "farm"] else Nations.side[side])
+
+## Some models are cut the same in several armies and only change colour.
+static func shape(file: String) -> String:
+	var k := file.get_slice("_", 0)
+	var nat := file.get_slice("_", 1)
+	if k == "reserve": return "reserve_fr"
+	if k == "finial": return file if nat == "fr" else "finial_gb"
+	if k in ["officer", "signalman", "general", "aide"]: return k + ("_fr" if nat in ["fr", "es", "by"] else "_xx")
+	return file
 
 ## The four detail levels of a model, close to far.
 static func lods(file: String) -> Array[Mesh]:
+	file = shape(file)
 	if not cache.has(file):
 		var root: Node = (load("res://models/%s.glb" % file) as PackedScene).instantiate()
 		var out: Array[Mesh] = []
@@ -44,7 +54,7 @@ static func figure(kind: String, side: int) -> Figure:
 	f.setup(lods(key(kind, side)), material(side, kind))
 	return f
 
-## A flag on a pole. style 0/1 are national colours, 2 is a signal flag.
+## A flag on a pole. style 0/1 are the colours of the two armies, 2 is a signal flag.
 static func flag(style: int, pole := 3.2, w := 1.5, h := 1.1) -> Node3D:
 	var root := Node3D.new()
 	var p := MeshInstance3D.new()
@@ -79,6 +89,7 @@ static func flag(style: int, pole := 3.2, w := 1.5, h := 1.1) -> Node3D:
 	var m := ShaderMaterial.new()
 	m.shader = load("res://shaders/flag.gdshader")
 	m.set_shader_parameter("style", style)
+	if style < 2: m.set_shader_parameter("picture", Nations.flag(Nations.side[style]))
 	c.material_override = m
 	root.add_child(c)
 	return root

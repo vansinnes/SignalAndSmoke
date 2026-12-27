@@ -1,18 +1,13 @@
 class_name Names
 ## Every soldier gets a name from his own number, so he keeps it for life.
 
-const FR1 := ["Jean", "Pierre", "Jacques", "Louis", "Antoine", "François", "Étienne", "Michel", "Nicolas", "Henri", "Claude", "Baptiste", "Guillaume", "Laurent", "Mathieu", "Émile"]
-const FR2 := ["Moreau", "Lefèvre", "Girard", "Roux", "Fournier", "Mercier", "Blanchard", "Garnier", "Chevalier", "Lambert", "Bonnet", "Rousseau", "Faure", "Marchand", "Dupuis", "Perrin", "Renard", "Caron", "Boucher", "Leclerc"]
-const CO1 := ["Thomas", "William", "John", "Karl", "Johann", "Erik", "Lars", "James", "Friedrich", "Samuel", "George", "Anders", "Henry", "Otto", "Robert", "Nils"]
-const CO2 := ["Harris", "Becker", "Lindqvist", "Cooper", "Vogel", "Ward", "Hoffmann", "Berg", "Turner", "Keller", "Marsh", "Ekström", "Shaw", "Richter", "Holt", "Sandberg", "Weber", "Fletcher", "Nyström", "Brandt"]
-
 static func soldier(side: int, id: int) -> String:
-	var a: Array = FR1 if side == 0 else CO1
-	var b: Array = FR2 if side == 0 else CO2
+	var a: Array = Nations.of(side).first
+	var b: Array = Nations.of(side).last
 	return "%s %s" % [a[id % 16], b[(id / 16) % 20]]
 
 static func officer(side: int) -> String:
-	return "Captain " + (FR2 if side == 0 else CO2).pick_random()
+	return "Captain " + (Nations.of(side).last as Array).pick_random()
 
 static func describe(u: Unit, i: int) -> String:
 	var nv := u.nerve[i]

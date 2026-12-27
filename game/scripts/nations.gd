@@ -1,0 +1,59 @@
+class_name Nations
+## The armies you can choose. What they look like is modelled in tools/models/nations.py,
+## their colours are in palettes.gd and their flags in art/flags.
+
+const ORDER := ["fr", "gb", "at", "pr", "ru", "es", "se", "by"]
+static var side := ["fr", "at"]     # who fights whom: you, the enemy
+static var field := ""              # "" = any kind of country
+const DATA := {
+	fr = {title = "France", year = "1807", light = "5th Light", cav = ["Hussars", "Dragoons"], text = "Blue coats with white lapels, red collars and cuffs. Tall bearskins for the grenadiers.",
+		first = ["Jean", "Pierre", "Jacques", "Louis", "Antoine", "François", "Étienne", "Michel", "Nicolas", "Henri", "Claude", "Baptiste", "Guillaume", "Laurent", "Mathieu", "Émile"],
+		last = ["Moreau", "Lefèvre", "Girard", "Roux", "Fournier", "Mercier", "Blanchard", "Garnier", "Chevalier", "Lambert", "Bonnet", "Rousseau", "Faure", "Marchand", "Dupuis", "Perrin", "Renard", "Caron", "Boucher", "Leclerc"]},
+	gb = {title = "Britain", year = "1812", light = "5th Rifles", cav = ["Hussars", "Dragoons"], text = "Redcoats with white lace and false-fronted shakos. Riflemen in dark green, gunners in blue.",
+		first = ["Thomas", "William", "John", "James", "Samuel", "George", "Henry", "Robert", "Edward", "Joseph", "Charles", "Patrick", "Daniel", "Hugh", "Richard", "Isaac"],
+		last = ["Harris", "Cooper", "Ward", "Turner", "Marsh", "Shaw", "Holt", "Fletcher", "Barker", "Dunn", "Murray", "O'Neill", "Price", "Hughes", "Wright", "Mason", "Fraser", "Bell", "Cole", "Walsh"]},
+	at = {title = "Austria", year = "1809", light = "5th Jäger", cav = ["Hussars", "Dragoons"], text = "White coats and crested helmets. Hungarian grenadiers in light blue trousers, Jäger in grey, gunners in brown.",
+		first = ["Franz", "Josef", "Johann", "Anton", "Leopold", "Karl", "Matthias", "Georg", "István", "János", "Ferenc", "Václav", "Alois", "Ignaz", "Michael", "Stefan"],
+		last = ["Gruber", "Huber", "Wagner", "Pichler", "Moser", "Steiner", "Hofer", "Leitner", "Novák", "Svoboda", "Nagy", "Szabó", "Kovács", "Tóth", "Eder", "Fuchs", "Winkler", "Berger", "Reiter", "Haas"]},
+	pr = {title = "Prussia", year = "1813", light = "5th Jäger", cav = ["Hussars", "Dragoons"], text = "Dark blue coats, grey trousers and shakos under black oilcloth. The hussars wear black.",
+		first = ["Friedrich", "Wilhelm", "Karl", "Heinrich", "August", "Otto", "Ludwig", "Gustav", "Hans", "Ernst", "Gottlieb", "Johann", "Albrecht", "Christian", "Hermann", "Martin"],
+		last = ["Becker", "Vogel", "Hoffmann", "Keller", "Richter", "Weber", "Brandt", "Schulz", "Krüger", "Lehmann", "Neumann", "Schröder", "Lange", "Krause", "Zimmermann", "Voigt", "Arndt", "Busch", "Kuhn", "Pohl"]},
+	ru = {title = "Russia", year = "1812", light = "5th Jägers", cav = ["Hussars", "Dragoons"], text = "Dark green coats, white trousers and the dished kiwer shako. Tall black plumes for the grenadiers.",
+		first = ["Ivan", "Pyotr", "Mikhail", "Alexei", "Nikolai", "Andrei", "Vasily", "Dmitri", "Stepan", "Grigori", "Fyodor", "Pavel", "Sergei", "Yakov", "Semyon", "Ilya"],
+		last = ["Ivanov", "Petrov", "Smirnov", "Volkov", "Kuznetsov", "Sokolov", "Popov", "Morozov", "Orlov", "Lebedev", "Kozlov", "Novikov", "Pavlov", "Semyonov", "Golubev", "Vinogradov", "Bogdanov", "Vorobyov", "Fedorov", "Belov"]},
+	es = {title = "Spain", year = "1808", light = "5th Cazadores", cav = ["Hussars", "Dragoons"], text = "White coats with violet facings and wide bicornes. The dragoons ride in lemon yellow.",
+		first = ["José", "Juan", "Francisco", "Antonio", "Manuel", "Pedro", "Diego", "Miguel", "Andrés", "Joaquín", "Vicente", "Ramón", "Felipe", "Tomás", "Carlos", "Domingo"],
+		last = ["García", "Fernández", "López", "Martínez", "Sánchez", "Pérez", "Gómez", "Ruiz", "Navarro", "Torres", "Ortega", "Castillo", "Vargas", "Romero", "Molina", "Serrano", "Ibáñez", "Aguilar", "Herrera", "Campos"]},
+	se = {title = "Sweden", year = "1813", light = "5th Jägers", cav = ["Hussars", "Carbineers"], text = "Dark blue and yellow with tall round hats. Crested hats for the Life Grenadiers, grey coats for the Jägers.",
+		first = ["Erik", "Lars", "Anders", "Nils", "Per", "Olof", "Karl", "Johan", "Sven", "Gustaf", "Jonas", "Magnus", "Håkan", "Mats", "Petter", "Axel"],
+		last = ["Lindqvist", "Berg", "Ekström", "Sandberg", "Nyström", "Rask", "Modig", "Stål", "Hjelm", "Lind", "Dahl", "Holm", "Sköld", "Frisk", "Björk", "Ström", "Wall", "Hammar", "Kvist", "Tapper"]},
+	by = {title = "Bavaria", year = "1809", light = "5th Light", cav = ["Chevaulegers", "Dragoons"], text = "The German states: cornflower blue coats with red lapels, under the tall crested Raupenhelm.",
+		first = ["Josef", "Alois", "Xaver", "Georg", "Sebastian", "Ludwig", "Max", "Franz", "Martin", "Anton", "Korbinian", "Benedikt", "Lorenz", "Michael", "Simon", "Vitus"],
+		last = ["Huber", "Maier", "Bauer", "Schmid", "Fischer", "Wimmer", "Lechner", "Seidl", "Obermeier", "Stadler", "Brandl", "Kraus", "Zeller", "Aigner", "Rieger", "Hartl", "Pfeiffer", "Neubauer", "Kistler", "Graf"]},
+}
+
+static func of(s: int) -> Dictionary:
+	return DATA[side[s]]
+
+static var flags := {}
+static func flag(nat: String) -> Texture2D:
+	if not flags.has(nat): flags[nat] = load("res://art/flags/%s.png" % nat)
+	return flags[nat]
+
+const FILE := "user://settings.cfg"
+static func remember() -> void:
+	var c := ConfigFile.new()
+	c.set_value("battle", "you", side[0])
+	c.set_value("battle", "enemy", side[1])
+	c.set_value("battle", "field", field)
+	c.save(FILE)
+
+static func recall() -> void:
+	var c := ConfigFile.new()
+	if c.load(FILE) != OK:
+		return
+	var a: String = str(c.get_value("battle", "you", side[0]))
+	var b: String = str(c.get_value("battle", "enemy", side[1]))
+	var f: String = str(c.get_value("battle", "field", ""))
+	if a in ORDER and b in ORDER and a != b: side = [a, b]
+	if f == "" or f in Terrain.KINDS: field = f
