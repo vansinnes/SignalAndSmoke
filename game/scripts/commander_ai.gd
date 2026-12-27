@@ -258,7 +258,7 @@ func _command_line() -> bool:
 			if not attacking or t - sent_t < 12.0:
 				return false
 			# everyone who is free goes in at the same moment
-			var foes := _share_out(line.filter(func(u: Unit) -> bool: return _free(u) and u.target == null and u.morale > 45.0 and not u.plan in ["attack", "flank", "vcharge"] and t - float(last.get(u, -99.0)) > 6.0))
+			var foes := _share_out(line.filter(func(u: Unit) -> bool: return _free(u) and u.target == null and u.morale > 45.0 and not u.plan in ["attack", "flank", "vcharge"] and not _pending(u) and t - float(last.get(u, -99.0)) > 6.0))
 			if foes.size() < 2:
 				return false
 			sent_t = t
@@ -367,8 +367,8 @@ func _command_ambush() -> bool:
 	var now := found or (engaged_t > 0.0 and t > engaged_t + 12.0) or t > Config.GENERAL_LATEST
 	if now:
 		var foe := _best_prey(ambush)
-		if foe == null and not found and t < Config.GENERAL_LATEST:
-			return false   # he can't see anyone to strike at yet
+		if (foe == null or foe.kind == Unit.Kind.CAV) and not found and t < Config.GENERAL_LATEST:
+			return false   # he can't see anyone worth it yet
 		var u := ambush
 		ambush = null
 		if u.is_reserve: raised[u] = true
@@ -418,6 +418,7 @@ func _prey_score(u: Unit, f: Unit) -> float:
 	if f.kind == Unit.Kind.ART: s += 25.0
 	if (u.anchor - f.anchor).normalized().dot(f.face) < 0.3: s += 25.0
 	if f.state == Unit.St.MELEE: s += 15.0
+	if f.kind == Unit.Kind.CAV: s -= 30.0   # chasing horsemen across the field wins nothing
 	if _steady(f): s -= maxf(0.0, _climb(u, f)) * 2.0
 	return s
 
@@ -449,7 +450,7 @@ func _ride(g: General) -> void:
 # ---------------------------------------------------------------- one unit at a time
 
 func _decide(u: Unit) -> Dictionary:
-	if t - float(last.get(u, -99.0)) < 6.0 or u.state == Unit.St.MELEE:
+	if t - float(last.get(u, -99.0)) < 6.0 or u.state == Unit.St.MELEE or _pending(u):
 		return {}
 	if u.is_reserve and not raised.has(u):
 		return _reserve(u)
@@ -457,6 +458,11 @@ func _decide(u: Unit) -> Dictionary:
 		Unit.Kind.CAV: return _cavalry(u)
 		Unit.Kind.ART: return _guns(u)
 	return _company(u)
+
+## Is an order still on its way to this unit?
+func _pending(u: Unit) -> bool:
+	var net: SignalNet = battle.nets[side]
+	return not u.orders.is_empty() or net.msgs.any(func(m: Dictionary) -> bool: return m.to.has(u)) or net.riders.any(func(r: Dictionary) -> bool: return r.u == u)
 
 func _eyes() -> Array[Vector2]:
 	var out: Array[Vector2] = []
