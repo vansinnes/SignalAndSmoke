@@ -121,9 +121,56 @@ const HOP := 0.7               # seconds to get over
 
 # cavalry against infantry
 const CHARGE_FEAR := 1.6       # morale per second while a charge is coming at you
-const CHARGE_SHOCK := 6.0      # morale lost at impact, head-on
-const CHARGE_FLANK := 16.0     # extra when hit in the side or rear
 const SABRE_KILL := 0.26       # chance that a rider's blow kills
+
+# cavalry impact: what happens when a charge reaches a formation
+const IMPACT_MIN := 5.5        # metres per second. Slower than this and they just start fencing
+const IMPACT_LOSS := 0.95      # speed a rider loses for every man he hits in a fresh, loaded line that faces him
+const IMPACT_LIGHT := 3.0      # light horses lose this much more
+const IMPACT_SOFT := 0.2       # men who have lost heart stop them only this much
+const IMPACT_SIDE := 0.16      # so do men who are hit in the side or back
+const IMPACT_EMPTY := 0.75     # and men with empty muskets
+const IMPACT_COLUMN := 0.4     # a column
+const IMPACT_BUSY := 0.6       # a formation that fights someone else or is in disorder
+const IMPACT_WEAK := 30.0      # morale at which a formation stops nobody...
+const IMPACT_FIRM := 75.0      # ...and at which it stands like a wall
+const IMPACT_FLOOR := 0.62     # against weak resistance the riders always keep some speed. Higher is more
+const IMPACT_STOP := 2.2       # slower than this and a rider is stopped in the ranks
+const IMPACT_FENCE := 0.45     # share of the speed a fence in front of the enemy takes
+const IMPACT_THROUGH := 0.5    # with this share of the riders through, the rest cut their way out after them
+const IMPACT_PRICE := 0.07     # chance per man hit that a steady, loaded front brings the horse down
+const IMPACT_KILL_HEAVY := 0.17 # chance that a man who is hit at full speed is killed or wounded
+const IMPACT_KILL_LIGHT := 0.10
+const IMPACT_KILL_HORSE := 0.13 # rider against rider
+const IMPACT_LOSS_HORSE := 0.7
+const IMPACT_THROW := 0.75     # chance that he is thrown to the ground if not
+const IMPACT_SHOCK_HEAVY := 11.0 # morale lost at once
+const IMPACT_SHOCK_LIGHT := 5.0
+const IMPACT_SHOCK_SIDE := 26.0 # extra when hit in the side or rear
+const IMPACT_SQUARE := 20.0    # morale a square loses when riders get right through it
+const IMPACT_TIRES := 0.10
+const IMPACT_SHAKE_REACH := 55.0 # metres from which you feel the ground shake
+const SABRE_STEADY := 0.22      # a rider's blows do this much against men who keep their heads
+const BAYONET_HORSE := 0.020   # chance that a foot soldier's blow brings a rider down
+const HEAVY_BLOW := 1.2        # big men on big horses strike harder in the melee
+const DOWN_MIN := 2.0          # seconds until a man who was thrown down is on his feet again
+const DOWN_MAX := 4.2
+const GET_UP := 0.9            # the last part of that, getting up
+const STAGGER := 0.6
+const REEL_MIN := 10.0         # seconds until the ranks are closed again
+const REEL_MAX := 15.0
+const REEL_DRESS := 7.0        # with this much left the officers fill the gaps
+const REEL_WALK := 0.6
+const RALLY_BEYOND := 48.0     # metres past the enemy where the riders gather again
+const RALLY_SPEED := 0.75      # share of the charging speed on the way there
+const REFORM_MIN := 6.0        # seconds they need to form up again
+const REFORM_MAX := 14.0
+const STUCK_MIN := 8.0         # riders who can't break a steady formation pull out after this many seconds
+const STUCK_MAX := 12.0
+const STUCK_STEADY := 42.0     # morale above which it counts as steady
+const STUCK_AFRAID := 45.0     # riders whose own morale is below this do not wait that long
+const SQUARE_HEAVY := 50.0     # a square with less heart than this can be ridden down by heavy cavalry
+const SQUARE_LIGHT := 25.0     # and by light
 
 # cavalry skirmishing: ride in, empty the pistols, ride out, reload
 const PISTOL_RANGE := 50.0
