@@ -58,6 +58,32 @@ const GUNS_BACK_AT := 40.0     # they return to the guns when nobody is this nea
 
 # high ground
 const HIGH_GROUND := 6.0       # metres higher for the full advantage
+const HIGH_AIM := 0.30         # shots hit this much more often from the top
+const LOW_AIM := 0.25          # and this much less when fired uphill
+const HIGH_BLOW := 0.25        # bayonet and sabre: the upper side strikes this much better, the lower side worse
+const HIGH_SHOCK := 0.45       # a charge downhill frightens this much more, uphill less
+const LEAN := 20.0             # in a melee the slope is measured this far out behind both sides
+const CLIMB := {foot = 2.0, horse = 2.2, guns = 4.0} # share of the speed lost per metre of rise per metre walked
+const DESCENT := 0.6           # the same, won back downhill
+const SLOWEST := {foot = 0.5, horse = 0.5, guns = 0.3}
+const FASTEST := 1.12
+const HIGH_REACH := 12.0       # an officer moves his line this far for better ground
+const HIGH_WORTH := 1.0        # but only if it is this many metres higher
+const CREST_HALT := 9.0        # an attack may halt this much sooner to keep the high ground
+# tired men. 0 is fresh, 1 is worn out. All rates are per second
+const TIRE_RUN := 0.0095       # infantry at the double
+const TIRE_GALLOP := 0.013
+const TIRE_FIGHT := 0.005
+const TIRE_MARCH := 0.0003
+const TIRE_CLIMB := 0.02       # extra when marching, times the slope
+const TIRE_CLIMB_RUN := 6.5    # running uphill: this many times the slope on top
+const REST := 0.0075           # won back when standing
+const TIRED_SPEED := 0.25      # what a worn out company loses: speed on the charge,
+const TIRED_BLOW := 0.30       # strength in the melee,
+const TIRED_LOAD := 0.15       # loading,
+const TIRED_HEART := 0.35      # and how fast it gets its courage back
+
+static func high_aim(edge: float) -> float: return 1.0 + edge * (HIGH_AIM if edge > 0.0 else LOW_AIM)
 
 # fences
 const COVER := 0.55            # how much a stone wall lowers the chance to be hit from the front. Rails do 3/4 of it

@@ -89,6 +89,14 @@ var sk_phase := 0          # skirmish: 0 waiting out of reach, 1 dashing in, 2 f
 var sk_t := 0.0
 var feint := false
 var tired := 0.0           # 0 fresh, 1 worn out
+var edge := 0.0            # -1 to 1: how much higher he stands than the enemy he is fighting
+var climb := 0.0           # how steep the way is, negative is downhill
+var going := 1.0           # what the slope and tired legs do to the speed right now
+var effort := 0.0          # 0 walking, 1 running flat out
+var posted := false        # you showed him exactly where to stand
+var on_high := false       # stands where he stands because it is high
+var high_at := Vector2.INF # the last better ground he moved to
+var high_cd := 0.0
 var cover := 0.0           # how much of a fence the line has right in front of it, 0 to 1
 var cover_cd := 0.0
 var to_cover := false      # on his way to a fence
@@ -438,6 +446,7 @@ func send_men_to(t: Unit) -> int:
 	if not t.is_reserve:
 		t.make_room_for_coats()
 	var avg := (t.morale * t.n + morale * k) / (t.n + k)
+	t.tired = (t.tired * t.n + tired * k) / (t.n + k)
 	for j in k:
 		var i := n - 1
 		t.add_man(pos[i], mface[i], skill[i], nerve[i], ident[i], reload[i], kills[i], 1)
@@ -534,6 +543,8 @@ func _apply(o: Dictionary) -> void:
 		to_cover = false
 		going_back = false
 		cover_cd = 0.0
+		on_high = false
+		posted = not o.type in ["attack", "flank", "stand"]
 		salvo = 0
 		if kind == Kind.CAV or o.type in ["line", "column", "square"]:
 			guard = false
@@ -775,7 +786,32 @@ func gap(u: Unit) -> float:
 	var ud := lerpf(u.half_d, u.half_w, e)
 	return Vector2(maxf(0, l.x - half_w - uw), maxf(0, l.y - half_d - ud)).length()
 
+## Running, climbing and fighting wear men out, standing still brings them back.
+func _tire(dt: float) -> void:
+	var up := maxf(climb, 0.0)
+	var r := 0.0
+	if state == St.ROUT: effort = 1.0
+	if state == St.MELEE: r = Config.TIRE_FIGHT
+	elif state == St.HOLD or (state in [St.GUARD, St.SKIRMISH] and drive == Vector2.ZERO): r = -Config.REST
+	else:
+		r = (Config.TIRE_GALLOP if kind == Kind.CAV else Config.TIRE_RUN) * effort * (1.0 + up * Config.TIRE_CLIMB_RUN)
+		r += (Config.TIRE_MARCH + Config.TIRE_CLIMB * up) * (1.0 - effort)
+	tired = clampf(tired + r * dt, 0.0, 1.0)
+	effort = 0.0
+	climb = 0.0
+	going = 1.0
+
+## The speed left on this ground in this direction. hard: 0 for a walk, 1 for a flat out run.
+func _on_ground(sp: float, dir: Vector2, hard: float) -> float:
+	var who := "horse" if kind == Kind.CAV else ("guns" if at_guns() else "foot")
+	climb = Terrain.slope(anchor, dir)
+	effort = clampf(hard, 0.0, 1.0)
+	going = clampf(1.0 - climb * (Config.CLIMB[who] if climb > 0.0 else Config.DESCENT), Config.SLOWEST[who], Config.FASTEST)
+	going *= 1.0 - Config.TIRED_SPEED * tired * effort
+	return sp * going
+
 func _think(dt: float) -> void:
+	_tire(dt)
 	recent = maxf(0.0, recent - recent * 0.22 * dt)
 	under_fire += dt
 	form_t += dt
@@ -815,6 +851,7 @@ func _think(dt: float) -> void:
 		if foe.kind == Kind.CAV and kind != Kind.CAV and form != Form.SQUARE:
 			gain -= 1.2
 	if flag_down > 0.0: gain -= 0.5
+	if gain > 0.0: gain *= 1.0 - Config.TIRED_HEART * tired
 	if not battle.led(side):
 		# nobody at the head of the army: no comfort from rest or neighbours, and doubt creeps in
 		gain = minf(gain, 0.0) - Config.LEADERLESS
@@ -850,6 +887,9 @@ func _think(dt: float) -> void:
 		think_t = 0.5
 		var old := target
 		target = battle.pick_target(self)
+		if state != St.MELEE:
+			var other: Unit = target if target else foe
+			edge = battle.height_edge(anchor, other.anchor) if other else 0.0
 		if target and old == null and form == Form.LINE:
 			first_volley = true
 		_initiative()
@@ -859,6 +899,7 @@ func _think(dt: float) -> void:
 			_crew(0.5)
 			if at_guns(): _serve_guns()
 		_seek_cover(0.5)
+		_seek_high(0.5)
 		if not battle.led(side): _own_mind(0.5)
 		_run_plan(0.5)
 	if target and not target.active() and not at_guns():
@@ -878,7 +919,8 @@ func _think(dt: float) -> void:
 		St.SKIRMISH: _skirmish(dt)
 	if state in [St.HOLD, St.MOVE, St.GUARD, St.FLANK, St.SKIRMISH]:
 		var hit: Unit = battle.touching_enemy(self, 1.5)
-		if hit and not at_guns():
+		# whoever is charging this unit strikes first, so that his charge counts
+		if hit and not at_guns() and not (hit.state == St.CHARGE and hit.foe == self and hit.gap(self) >= 0.5):
 			enter_melee(hit)
 
 ## The gunners stand by their guns until someone is on top of them. Then they take up muskets
@@ -974,6 +1016,47 @@ func _seek_cover(dt: float) -> void:
 	to_cover = true
 	state = St.MOVE
 	battle.say(side, "%s takes the %s behind the %s" % [officer, uname, "wall" if spot.stone else "fence"], self)
+
+## Middle height of the ground a line would stand on.
+func _footing(at: Vector2) -> float:
+	var r := right() * half_w * 0.7
+	return (Terrain.at(at.x, at.y) + Terrain.at(at.x + r.x, at.y + r.y) + Terrain.at(at.x - r.x, at.y - r.y)) / 3.0
+
+func _can_see_from(at: Vector2, e: Unit) -> bool:
+	return Terrain.clear_view(Terrain.v3(at, 1.7), Terrain.v3(e.anchor, 1.5))
+
+## An officer on his own moves his line a few steps to clearly higher ground, if no fence is near
+## and the shooting has not started. Once only: he stays there until he has been somewhere else.
+func _seek_high(dt: float) -> void:
+	high_cd -= dt
+	if high_cd > 0.0 or posted or cover > 0.4 or kind != Kind.INF or form != Form.LINE or state != St.HOLD or officer_down > 0.0 or not may_turn or plan in ["flank", "vcharge"]:
+		return
+	high_cd = 2.0
+	if anchor.distance_to(high_at) < Config.HIGH_REACH * 2.0:
+		return
+	var e: Unit = target if target else battle.nearest_enemy(self, 190.0, anchor)
+	if e == null or under_fire < 6.0 or gap(e) < 60.0 or (e.kind == Kind.CAV and e.menacing()) or not cover_for(anchor, face).is_empty():
+		return
+	var now := _footing(anchor)
+	var best := 0.0
+	var spot := anchor
+	for k in 16:
+		var at := anchor + face.rotated(k * PI / 4.0) * Config.HIGH_REACH * (1.0 if k < 8 else 0.5)
+		var won := _footing(at) - now
+		if won > Config.HIGH_WORTH and won > best + 0.15 and battle.room_at(self, at, face) and _can_see_from(at, e):
+			best = won
+			spot = at
+	if best == 0.0:
+		return
+	_march_to(spot, face)
+	on_high = true
+	high_at = goal
+	battle.say(side, "%s moves the %s to higher ground" % [officer, uname], self)
+
+## Would an attacking line give up the high ground if it went on to its usual distance?
+func _on_crest(e: Unit) -> bool:
+	var ahead := anchor + (e.anchor - anchor).normalized() * Config.HIGH_REACH
+	return Terrain.at(anchor.x, anchor.y) - Terrain.at(ahead.x, ahead.y) > Config.HIGH_WORTH and _can_see_from(anchor, e)
 
 ## Volley and charge: close in, fire both ranks at once, and go in with the bayonet through the smoke.
 func _volley_charge(dt: float) -> void:
@@ -1120,6 +1203,7 @@ func _ride_to(p: Vector2, sp: float, dt: float) -> float:
 		drive = Vector2.ZERO
 		return l
 	if _turn(d / l, dt, sp * 2.0) > 0.7: sp *= 0.4
+	sp = _on_ground(sp, d / l, 1.0 if sp > Config.CAV_TROT * 1.7 else 0.0)
 	drive = d / l * minf(sp, l / dt)
 	anchor += drive * dt
 	return l
@@ -1312,12 +1396,14 @@ func _run_plan(dt: float) -> void:
 	if plan == "flank":
 		_plan_flank()
 		return
-	if g <= Config.ATTACK_RANGE + (25.0 if cover > 0.4 else 10.0):
-		if state == St.MOVE and not own_turn and g <= Config.ATTACK_RANGE + 2.0 and (plan_foe.anchor - anchor).normalized().dot(face) > 0.8:
+	if g <= Config.ATTACK_RANGE + (25.0 if cover > 0.4 or on_high else 10.0):
+		var crest := state == St.MOVE and g <= Config.ATTACK_RANGE + Config.CREST_HALT and _on_crest(plan_foe)
+		if state == St.MOVE and not own_turn and (g <= Config.ATTACK_RANGE + 2.0 or crest) and (plan_foe.anchor - anchor).normalized().dot(face) > 0.8:
 			state = St.HOLD
 			goal = anchor
 			goal_face = face
 			first_volley = true
+			on_high = crest
 		if state == St.MOVE or (plan_foe.anchor - anchor).normalized().dot(face) > 0.45:
 			return
 	if plan_t > 0.0 and state == St.MOVE:
@@ -1338,6 +1424,7 @@ func _march_to(at: Vector2, f: Vector2) -> void:
 	goal_face = f
 	own_turn = false
 	to_cover = false
+	on_high = false
 	state = St.MOVE
 
 ## Find a place in the line that no neighbour has taken.
@@ -1492,6 +1579,7 @@ func _march(dt: float) -> void:
 	var a := _turn(want, dt, sp * 1.6, own_turn)
 	if a > 0.5: sp *= 0.25
 	setup_t = 4.0
+	if l > 1.0: sp = _on_ground(sp, d / l, 0.3 if plan == "vcharge" else 0.0)
 	if l > sp * dt:
 		anchor += d / l * sp * dt
 	else:
@@ -1516,10 +1604,12 @@ func _charge(dt: float) -> void:
 	var g := gap(foe)
 	var top := Config.CAV_CHARGE if kind == Kind.CAV else Config.RUN
 	var sp := lerpf(top_speed(), top, clampf(charge_t / 3.0, 0.0, 1.0))
+	var hard := sp / top
 	if kind == Kind.CAV and g > 110.0:
 		sp = Config.CAV_TROT * 1.3
+		hard = 0.0
 	if _turn(d.normalized(), dt, sp * 2.0) > 0.7: sp *= 0.4
-	anchor += d.normalized() * sp * dt
+	anchor += d.normalized() * _on_ground(sp, d.normalized(), hard) * dt
 	if kind == Kind.CAV:
 		disobey = 4.0 if g < 60.0 else 0.0
 		if g < 9.0 and foe.form == Form.SQUARE and foe.form_t > 4.0 and foe.morale > 25.0:
@@ -1537,21 +1627,26 @@ func _charge(dt: float) -> void:
 	if g < 1.0:
 		var f := foe
 		enter_melee(f)
+		var shock := 1.0 + Config.HIGH_SHOCK * edge
 		if kind == Kind.CAV and f.form != Form.SQUARE:
-			f.morale -= Config.CHARGE_SHOCK * (1.0 - 0.6 * f.cover) + (Config.CHARGE_FLANK if d.normalized().dot(f.face) > -0.3 else 0.0)
+			f.morale -= (Config.CHARGE_SHOCK * (1.0 - 0.6 * f.cover) + (Config.CHARGE_FLANK if d.normalized().dot(f.face) > -0.3 else 0.0)) * shock
 		elif kind == Kind.INF:
-			f.morale -= 6.0
+			f.morale -= 6.0 * shock
 
 func enter_melee(f: Unit) -> void:
 	if at_guns(): _leave_guns(null)
 	if f.at_guns() and f.state != St.ROUT: f._leave_guns(null)
 	foe = f
 	state = St.MELEE
+	# the lines soon mix, so who came from above is settled here, for as long as this fight lasts
+	var to := (f.anchor - anchor).normalized() * Config.LEAN
+	edge = battle.height_edge(anchor - to, f.anchor + to)
 	opp.fill(-1)
 	fire_at.fill(0.0)
 	if f.state != St.MELEE and f.state != St.ROUT:
 		f.foe = self
 		f.state = St.MELEE
+		f.edge = -edge
 		f.opp.fill(-1)
 		f.fire_at.fill(0.0)
 		if f.kind == Kind.CAV: f.disobey = 0.0
@@ -1586,8 +1681,8 @@ func tick(dt: float) -> void:
 		return
 	var r := right()
 	var cavalry := kind == Kind.CAV
-	var walk := top_speed()
-	var fast := Config.CAV_CHARGE * 1.1 if cavalry else Config.RUN
+	var walk := top_speed() * going
+	var fast := (Config.CAV_CHARGE * 1.1 if cavalry else Config.RUN) * maxf(going, 1.0)
 	var lead := Vector2.ZERO
 	if state == St.MOVE:
 		var gd := goal - anchor
@@ -1597,7 +1692,7 @@ func tick(dt: float) -> void:
 		walk = maxf(Config.CAV_TROT * 1.6, drive.length() * 1.1)
 	elif state == St.CHARGE and foe:
 		walk = fast
-		lead = (foe.anchor - anchor).normalized() * fast * 0.7
+		lead = (foe.anchor - anchor).normalized() * fast * 0.7 * minf(going, 1.0)
 	var routed := state == St.ROUT
 	var melee := state == St.MELEE and foe != null and not foe.gone
 	var home := Vector2(0, 1) if side == 0 else Vector2(0, -1)
@@ -1608,7 +1703,7 @@ func tick(dt: float) -> void:
 	var still := state == St.HOLD and form_t > 1.5
 	var foot := kind == Kind.INF or on_foot
 	var can_shoot := still and foot and (target != null or at_general)
-	var rate := dt * Config.loading(side) * (1.0 if morale > Config.SHAKEN else 0.72)
+	var rate := dt * Config.loading(side) * (1.0 if morale > Config.SHAKEN else 0.72) * (1.0 - Config.TIRED_LOAD * tired)
 	var auto := can_shoot and not hold_fire and plan != "vcharge"
 	var duck := cover > 0.4 and still and (target != null or watch != null)
 	# steady men fire by ranks; shaken men stop listening and fire when they can
@@ -1859,7 +1954,7 @@ func _blow(i: int, o: int) -> float:
 		c = 0.22 if form == Form.SQUARE else 0.08
 	if foe.at_guns(): c = 0.4
 	if morale < Config.WAVERING: c *= 0.7
-	return c * Config.skill(side)
+	return c * Config.skill(side) * (1.0 + Config.HIGH_BLOW * edge) * (1.0 - Config.TIRED_BLOW * tired)
 
 # ---------------------------------------------------------------- cannons
 
@@ -1884,7 +1979,7 @@ func _guns(dt: float) -> void:
 			if gf.dot(face) < 0.5: gf = face
 		g.face = (g.face as Vector2).lerp(gf, 0.08).normalized()
 		if i < crewed and state != St.ROUT and not on_foot:
-			g.reload -= dt * Config.loading(side) * (1.0 if morale > Config.SHAKEN else 0.75) * clampf(n / float(guns.size() * 4), 0.4, 1.0)
+			g.reload -= dt * Config.loading(side) * (1.0 if morale > Config.SHAKEN else 0.75) * (1.0 - Config.TIRED_LOAD * tired) * clampf(n / float(guns.size() * 4), 0.4, 1.0)
 		if g.reload <= 0.0 and state == St.HOLD and setup_t <= 0.0 and i < crewed and not hold_fire and not on_foot:
 			if aim_point != Vector2.INF or (target and target.active()):
 				if gf.dot((aim_at() - g.pos).normalized()) > 0.9 and battle.fire_cannon(self, g):
@@ -1918,7 +2013,7 @@ func frame(now: float) -> void:
 			ack.position = Terrain.v3(p + right() * 0.6, 0.9)
 			ack.rotation.z = sin(now * 7.0) * 0.6
 	var sp := 0.0
-	if state == St.MOVE: sp = top_speed()
+	if state == St.MOVE: sp = top_speed() * going
 	elif state in [St.FLANK, St.GUARD, St.SKIRMISH]: sp = drive.length()
 	elif state == St.CHARGE: sp = Config.CAV_CHARGE if kind == Kind.CAV else Config.RUN
 	var op := to_world(Vector2(half_w + 1.6, -0.5))

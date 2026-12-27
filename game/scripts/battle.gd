@@ -404,7 +404,7 @@ func shoot(u: Unit, i: int, p: Vector2, dir: Vector2) -> void:
 	_shot_at_general(u, p, dir)
 	if t == null or t.gone or t.n == 0:
 		return
-	var c := Config.aim_chance(p.distance_to(t.anchor)) * u.skill[i] * Config.skill(u.side)
+	var c := Config.aim_chance(p.distance_to(t.anchor)) * u.skill[i] * Config.skill(u.side) * Config.high_aim(u.edge)
 	if t.form == Unit.Form.COLUMN: c *= 1.3
 	elif t.form == Unit.Form.SQUARE: c *= 1.2
 	if t.kind == Unit.Kind.CAV: c *= 1.25 if t.pace() < 6.0 else Config.MOVING_TARGET
@@ -482,7 +482,7 @@ func pistol(u: Unit, i: int, p: Vector2, dir: Vector2) -> void:
 	var t := u.foe
 	if t == null or t.gone or t.n == 0:
 		return
-	var c := Config.PISTOL_HIT * u.skill[i] * Config.skill(u.side) * clampf(1.6 - u.gap(t) / Config.PISTOL_RANGE * 0.6, 0.2, 1.4)
+	var c := Config.PISTOL_HIT * u.skill[i] * Config.skill(u.side) * clampf(1.6 - u.gap(t) / Config.PISTOL_RANGE * 0.6, 0.2, 1.4) * Config.high_aim(u.edge)
 	if t.form == Unit.Form.SQUARE: c *= 1.3
 	if randf() < c:
 		t.kill(randi() % t.n, p)
