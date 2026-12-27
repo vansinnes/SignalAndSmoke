@@ -119,11 +119,12 @@ func _find_unit(u: Unit, by: int) -> bool:
 	var fast := in_wood and u.pace() > Config.SIGHT_FAST
 	# crouching behind a stone wall with the wall between him and you
 	var walled := u.cover > 0.8 and u.state == Unit.St.HOLD and (u.target != null or u.watch != null) and not firing
+	var reach := Config.SIGHT if firing or u.pace() > 0.3 or u.state == Unit.St.ROUT else Config.SIGHT_STILL
 	for w: Object in ws:
 		var at := _eye(w)
 		var flat := Vector2(at.x, at.z)
 		var d := flat.distance_to(u.anchor)
-		if d - u.half_w > Config.SIGHT:
+		if d - u.half_w > reach:
 			continue
 		if d < 90.0 and (w.gap(u) if w is Unit else d - u.half_w) < Config.SIGHT_CONTACT:
 			spotted_by[u] = w
@@ -135,7 +136,7 @@ func _find_unit(u: Unit, by: int) -> bool:
 			continue
 		var cap := INF if firing and d < Config.SIGHT_FLASHES else Config.SIGHT_SMOKE
 		for p in spots:
-			if at.distance_to(p) < Config.SIGHT and hill_free(at, p) and (betrayed or _no_grove(at, p, in_wood)) and smoke_between(at, p, cap) < cap:
+			if at.distance_to(p) < reach and hill_free(at, p) and (betrayed or _no_grove(at, p, in_wood)) and smoke_between(at, p, cap) < cap:
 				spotted_by[u] = w
 				return true
 	return false

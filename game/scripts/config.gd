@@ -96,7 +96,8 @@ const GROVE_BALL := 6.0        # metres a cannon ball flies among trees, on aver
 const GROVE_LANE := 14.0      # gunners among the trees clear this much in front of their guns
 
 # sight
-const SIGHT := 420.0           # how far anyone can make out a unit in the open
+const SIGHT := 420.0           # how far anyone can make out a unit that marches or fires in the open
+const SIGHT_STILL := 250.0     # and one that stands still and keeps quiet
 const SIGHT_EVERY := 0.4       # seconds for one look around the whole field
 const SIGHT_GRACE := 1.5       # seconds a unit stays seen after it slips out of view
 const SIGHT_CONTACT := 28.0    # this close nobody can hide
