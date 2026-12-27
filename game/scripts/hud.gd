@@ -12,7 +12,7 @@ const TIPS := ["Look at an enemy, hold Q and push up: Attack. Your officers do t
 		"Orders travel by flag: your flagman, the signal post, the unit.",
 		"Hills, distance and smoke can stop them. Then a rider goes instead.",
 		"",
-		"Pin the enemy from the front, then send someone round his flank.",
+		"Light cavalry hunts down broken units. Heavy cavalry breaks steady ones.",
 		"High ground shoots and fights better. Climbing and running tire men.",
 		"Hills, trees and standing still hide troops. Closed eye: not seen.",
 		"A pale outline shows where a hidden enemy was last seen.",
@@ -107,7 +107,7 @@ func _draw() -> void:
 		if foe:
 			var old := battle.player.ghost_of(foe)
 			var far := int((battle.player.believed(foe).at as Vector2).distance_to(g.pos))
-			txt(Vector2(0, h * 0.5 - 22), "Enemy %s%s, %s" % [foe.uname, " (%s)" % foe.what().to_lower() if foe.what() != "" else "", "%d m" % far if old.is_empty() else "out of sight, last seen %d m from you" % far], 15, Color(1, 0.72, 0.62) if old.is_empty() else Color(1, 0.86, 0.8), HORIZONTAL_ALIGNMENT_CENTER, w)
+			txt(Vector2(0, h * 0.5 - 22), "Enemy %s%s%s, %s" % [foe.uname, " (%s)" % foe.what().to_lower() if foe.what() != "" else "", ", running" if foe.fleeing() else "", "%d m" % far if old.is_empty() else "out of sight, last seen %d m from you" % far], 15, Color(1, 0.72, 0.62) if old.is_empty() else Color(1, 0.86, 0.8), HORIZONTAL_ALIGNMENT_CENTER, w)
 	if not battle.player.wheel: draw_circle(Vector2(w, h) * 0.5, 2.0, Color(1, 1, 1, 0.8))
 	if battle.player.fov < 30.0:
 		var r := h * 0.47
@@ -313,6 +313,7 @@ func _cards(w: float, h: float) -> void:
 				elif u.state == Unit.St.HOLD and u.target: st = "Firing at %d m" % int(u.gap(u.target))
 				elif u.state == Unit.St.SKIRMISH: st = ["Waiting to dash", "Dashing in!", "Pistols!", "Riding out"][u.sk_phase]
 				elif u.state == Unit.St.MOVE and u.own_turn: st = "Turning to face"
+				elif u.state == Unit.St.HOLD and u.loose_t > 0.0: st = "Forming up again"
 				elif u.state == Unit.St.HOLD and u.watch: st = "Watching " + ["infantry", "cavalry", "guns"][u.watch.kind]
 				if u.on_foot and u.state != Unit.St.ROUT: st = "Back to the guns" if u.going_back else ("On foot: " + st.to_lower())
 				if u.at_guns() and u.state == Unit.St.HOLD and not battle.deploying:
@@ -374,7 +375,7 @@ func _wheel(w: float, h: float) -> void:
 	var who := ", ".join(p.selected.map(func(u: Unit) -> String: return str(u.key)))
 	txt(c + Vector2(-70, -8), "Units " + who if p.selected.size() > 1 else p.selected[0].uname, 14, Color(1, 0.82, 0.3), HORIZONTAL_ALIGNMENT_CENTER, 140)
 	var foe := p.looked_foe()
-	txt(c + Vector2(-70, 14), "against " + foe.uname if foe else "nearest enemy", 12, PAPER, HORIZONTAL_ALIGNMENT_CENTER, 140)
+	txt(c + Vector2(-70, 14), ("after " if foe.fleeing() else "against ") + foe.uname if foe else "nearest enemy", 12, PAPER, HORIZONTAL_ALIGNMENT_CENTER, 140)
 	draw_line(c, c + p.wheel_v * 0.45, Color(1, 0.82, 0.3), 3.0, true)
 
 func _signals(w: float, net: SignalNet) -> void:
@@ -476,6 +477,7 @@ func make_report() -> void:
 			var men := u.n
 			if u.n == 0:
 				end = "joined others" if u.is_reserve and u.broke_count == 0 else "wiped out"
+			elif u.finished: end = "cut to pieces"
 			elif u.gone: end = "fled the field"
 			elif u.state == Unit.St.ROUT: end = "running"
 			if u.gone: men = 0

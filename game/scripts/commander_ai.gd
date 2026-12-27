@@ -19,6 +19,7 @@ var phase := Phase.FORM
 var plan: GroundPlan
 var fwd := Vector2(0, 1)     # towards the enemy's half
 var known: Array = []        # what he knows: {u, at, face, now}. now = in sight at this moment
+var runners: Array = []      # broken enemy units he can see
 # the line
 var line_at := Vector2.ZERO
 var line_face := Vector2(0, 1)
@@ -120,11 +121,13 @@ func _plan_ambush() -> void:
 
 func _look() -> void:
 	known.clear()
+	runners.clear()
 	for u: Unit in battle.units:
 		if u.side == side or u.gone:
 			continue
 		if battle.vision.sees(side, u):
 			if u.active(): known.append({u = u, at = u.anchor, face = u.face, now = true})
+			elif u.fleeing(): runners.append(u)
 			continue
 		var m: Dictionary = battle.vision.last_seen(side, u)
 		if m.is_empty() or battle.time - float(m.t) > Config.GENERAL_REMEMBERS:
@@ -428,7 +431,46 @@ func _prey_score(u: Unit, f: Unit) -> float:
 	if f.state == Unit.St.MELEE: s += 15.0
 	if f.kind == Unit.Kind.CAV: s -= 30.0   # chasing horsemen across the field wins nothing
 	if _steady(f): s -= maxf(0.0, _climb(u, f)) * 2.0
+	if u.heavy() and f.kind == Unit.Kind.INF: s += maxf(0.0, Config.SHAKEN - f.morale) * 0.6 + (15.0 if f.n < f.start_n * 0.7 else 0.0)
+	elif u.kind == Unit.Kind.CAV and _steady(f): s -= 15.0   # hussars leave steady lines to the dragoons
 	return s
+
+## Tired horses go behind the line, hussars run down broken units, dragoons go for lines about to break.
+func _horsemen(u: Unit) -> Dictionary:
+	# (hussars on their way round a flank may still turn to an easier prey)
+	var riding := u.state == Unit.St.FLANK and not u.heavy() and u.foe != null and u.gap(u.foe) > 60.0
+	if not riding and not u.state in [Unit.St.HOLD, Unit.St.GUARD, Unit.St.SKIRMISH, Unit.St.MOVE]:
+		return {}
+	if u.tired > Config.GENERAL_SPENT and not riding:
+		var e := _nearest(u.anchor, false, true)
+		if u.state == Unit.St.MOVE or e.is_empty() or u.anchor.distance_to(e.at) > 170.0:
+			return {}
+		var line := _line()
+		var c := _middle(line) if not line.is_empty() else u.anchor
+		var at := (c - line_face * 70.0 + Vector2(-line_face.y, line_face.x) * signf((u.anchor - c).dot(Vector2(-line_face.y, line_face.x))) * 60.0).clamp(Vector2(-340, -290), Vector2(340, 290))
+		return {type = "goto", at = at, face = line_face} if at.distance_to(u.anchor) > 40.0 else {}
+	if u.morale < 45.0 or u.loose_t > 0.0:
+		return {}
+	var best: Unit
+	if not u.heavy():
+		if side == 1 and randf() > Config.ENEMY_CHASES[Config.level]:
+			return {}
+		var bd: float = Config.GENERAL_HUNTS * (Config.ENEMY_CHASES[Config.level] if side == 1 else 1.0)
+		for f: Unit in runners:
+			var d := f.anchor.distance_to(u.anchor)
+			if d < bd and f.fleeing() and f.n > f.start_n * Config.CHASE_FINISHED and not _in_sight().any(func(k: Dictionary) -> bool: return (k.at as Vector2).distance_to(f.anchor) < Config.GENERAL_LONELY):
+				bd = d
+				best = f
+		return {type = "charge", foe = best} if best else {}
+	if engaged_t < 0.0:
+		return {}
+	var bs := 170.0
+	for k: Dictionary in _in_sight():
+		var f: Unit = k.u
+		if f.kind == Unit.Kind.INF and f.form != Unit.Form.SQUARE and f.morale < Config.GENERAL_BREAKS and f.anchor.distance_to(u.anchor) < bs:
+			bs = f.anchor.distance_to(u.anchor)
+			best = f
+	return {type = "charge", foe = best} if best else {}
 
 # ---------------------------------------------------------------- the general himself
 
@@ -458,7 +500,7 @@ func _ride(g: General) -> void:
 # ---------------------------------------------------------------- one unit at a time
 
 func _decide(u: Unit) -> Dictionary:
-	if t - float(last.get(u, -99.0)) < 6.0 or u.state == Unit.St.MELEE or _pending(u):
+	if t - float(last.get(u, -99.0)) < 6.0 or u.state in [Unit.St.MELEE, Unit.St.PURSUE, Unit.St.BREAK] or _pending(u):
 		return {}
 	if u.is_reserve and not raised.has(u):
 		return _reserve(u)
@@ -505,6 +547,9 @@ func _guns(u: Unit) -> Dictionary:
 	return {type = "goto", at = at, face = fwd} if at.distance_to(u.anchor) > 10.0 else {}
 
 func _cavalry(u: Unit) -> Dictionary:
+	var now := _horsemen(u)
+	if not now.is_empty() or u.tired > Config.GENERAL_SPENT:
+		return now
 	if scout == null or not scout.active():
 		scout = u
 		scouting = false

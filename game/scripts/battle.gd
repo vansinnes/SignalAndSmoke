@@ -418,6 +418,7 @@ func shoot(u: Unit, i: int, p: Vector2, dir: Vector2) -> void:
 	if u.morale < Config.SHAKEN: c *= 0.8
 	if t.cover > 0.0 and dir.dot(t.face) < -0.4: c *= 1.0 - Config.COVER * t.cover
 	if t.in_grove: c *= 1.0 - Config.GROVE_COVER
+	if t.state == Unit.St.PURSUE: c *= Config.CHASE_EXPOSED
 	if randf() < c:
 		var j := randi() % t.n
 		if t.pos[j].distance_to(t.anchor) < t.half_w + 20.0:
@@ -676,6 +677,10 @@ func on_rout(u: Unit) -> void:
 		hud.log_line("The %s breaks and runs!" % u.uname, Color(1, 0.45, 0.35))
 	elif vision.sees(0, u):
 		hud.log_line("The enemy %s is running!" % u.uname, Color(0.6, 1, 0.6))
+
+func on_finished(u: Unit) -> void:
+	if u.side == 0: hud.log_line("The %s is cut to pieces" % u.uname, Color(1, 0.45, 0.35))
+	elif vision.sees(0, u): hud.log_line("The enemy %s is cut to pieces" % u.uname, Color(0.6, 1, 0.6))
 
 func say(s: int, text: String, u: Unit) -> void:
 	# you only hear news about units you can see

@@ -1,7 +1,17 @@
 # Patch notes
 
 ## Next patch
+
+### New
 - **Move here:** hold the left button and drag to choose which way they face. Z, X and C choose line, column or square for when they get there.
+- **Pursuit:** cavalry rides after broken units and cuts them down. Light cavalry is faster, goes further and kills about twice as many as heavy cavalry.
+- **Charge or Flank a running enemy:** look at him with cavalry chosen, the crosshair says "running".
+- **Cut to pieces:** a unit ridden down below a quarter of its men never comes back. Men who are being chased can't rally.
+- **Loose order:** riders in pursuit are easy to shoot and to countercharge. They stop before steady formations and form up again.
+
+### Changed
+- **Charge speed:** light cavalry charges a little faster than before, heavy cavalry a little slower.
+- **Enemy general:** hussars hunt your broken units, dragoons go for weakened lines, and tired cavalry is pulled back to rest. On Easy he lets more of your men get away.
 
 ## 27 December 2026: High Ground and Hidden Troops
 

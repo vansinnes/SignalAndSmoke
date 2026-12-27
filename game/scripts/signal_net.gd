@@ -13,6 +13,8 @@ const COLORS := {goto = [Color.WHITE, Color.ROYAL_BLUE], halt = [Color.RED, Colo
 
 static func title(o: Dictionary) -> String:
 	if o.has("form"): return "%s, then %s" % [NAMES[o.type], NAMES[["line", "column", "square"][o.form]].to_lower()]
+	var f: Unit = o.get("foe")
+	if f and f.fleeing() and o.type in ["charge", "flank"]: return "RIDE THEM DOWN"
 	return "%s %d paces" % [NAMES[o.type], o.paces] if o.has("paces") else NAMES[o.type]
 
 var battle: Node
