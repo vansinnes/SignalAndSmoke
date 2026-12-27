@@ -12,6 +12,8 @@ const COLORS := {goto = [Color.WHITE, Color.ROYAL_BLUE], halt = [Color.RED, Colo
 	forward = [Color.ROYAL_BLUE, Color.GOLD], attack = [Color.RED, Color.GOLD], stand = [Color.RED, Color.WHITE], flank = [Color.RED, Color.WHITE], counter = [Color.SKY_BLUE, Color.RED], skirmish = [Color.GOLD, Color.RED], keep = [Color.GRAY, Color.WHITE], think = [Color.GRAY, Color.GOLD]}
 
 static func title(o: Dictionary) -> String:
+	var f: Unit = o.get("foe")
+	if f and f.fleeing() and o.type in ["charge", "flank"]: return "RIDE THEM DOWN"
 	return "%s %d paces" % [NAMES[o.type], o.paces] if o.has("paces") else NAMES[o.type]
 
 var battle: Node

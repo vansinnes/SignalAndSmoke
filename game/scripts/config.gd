@@ -206,3 +206,32 @@ static func aim_chance(d: float) -> float:
 		if d <= AIM_METRES[i]:
 			return lerpf(AIM_CHANCE[i - 1], AIM_CHANCE[i], (d - AIM_METRES[i - 1]) / (AIM_METRES[i] - AIM_METRES[i - 1]))
 	return 0.0
+
+# pursuit: cavalry after men who run. Light is the hussars, heavy the dragoons
+const CHARGE_SPEED := {light = 10.5, heavy = 9.0}   # flat out, metres per second
+const CHASE_SPEED := {light = 9.0, heavy = 7.3}     # riding men down
+const CHASE_REACH := {light = 200.0, heavy = 60.0}  # metres, then the officer calls them back
+const CHASE_TIME := {light = 90.0, heavy = 22.0}    # and seconds, whichever comes first
+const CHASE_TIRES := {light = 0.55, heavy = 2.2}    # compared with an ordinary gallop
+const CHASE_REFORM := {light = 6.0, heavy = 10.0}   # seconds in loose order afterwards
+const CHASE_OBEYS := {light = 3.0, heavy = 5.0}     # seconds before a new order gets through to them
+const CHASE_START := {light = 100.0, heavy = 45.0}  # they go after a foe who breaks inside this
+const CHASE_SWING := {light = 0.7, heavy = 0.5}    # blows per second at a man within reach
+const CHASE_KILL := {light = 0.10, heavy = 0.14}    # chance that such a blow kills
+const CHASE_SPREAD := {light = 26.0, heavy = 38.0}  # how far a rider strays from the others
+const CHASE_SPENT := 0.85      # this tired and they stop
+const CHASE_STOP := 70.0       # metres to a steady enemy formation in front
+const CHASE_EDGE := Vector2(350, 300)
+const CHASE_EXPOSED := 1.3     # loose riders are hit this much more often by musketry
+const CHASE_CAUGHT := 14.0     # morale they lose when a charge finds them in loose order
+const CHASE_NEXT := 80.0       # heavy cavalry goes straight on to a weak formation this near
+const CHASE_FLAT := 0.20       # chance that a man who is missed throws himself flat
+const CHASE_SCATTER := 0.45    # or runs off to the side
+const CHASE_HOUNDED := 8.0     # seconds after the last rider before broken men think of rallying
+const CHASE_FINISHED := 0.25   # ridden down below this share of its men a unit is gone for good
+const CHASE_LAST := 15.0       # seconds its last men are still seen running
+const ENEMY_CHASES := [0.45, 1.0, 1.0]   # the enemy's reach and eagerness: easy, normal, hard
+const GENERAL_SPENT := 0.6     # the enemy general rests cavalry more tired than this
+const GENERAL_HUNTS := 220.0   # and sends hussars after broken units this near to them
+const GENERAL_LONELY := 75.0   # with no friend of theirs inside this
+const GENERAL_BREAKS := 48.0   # his dragoons go for lines with less heart than this

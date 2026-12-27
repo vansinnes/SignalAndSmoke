@@ -306,8 +306,10 @@ func order(type: String, rider := false) -> void:
 		return
 	match type:
 		"attack", "flank", "skirmish", "charge", "vcharge":
-			var t := looked_foe()
-			for u: Unit in to: data[u] = {foe = _share_out(u, t, to.size()), at = u.anchor}
+			# only riders sent to charge or round the flank can go after men who run
+			var t := looked_foe(false)
+			var prey := looked_foe() if type in ["charge", "flank"] else t
+			for u: Unit in to: data[u] = {foe = prey if u.kind == Unit.Kind.CAV else _share_out(u, t, to.size()), at = u.anchor}
 		"target":
 			var t := looked_enemy()
 			if t == null:
@@ -333,16 +335,18 @@ func looked_enemy() -> Unit:
 	return u if u else _near_enemy(look_at_ground, 45.0)
 
 ## The same, but the mark of an enemy who has gone out of sight will do too.
-func looked_foe() -> Unit:
-	var u := _aimed(true)
-	return u if u else _near_enemy(look_at_ground, 45.0)
+## With cavalry chosen also one that is running, unless somebody still in order is nearer the crosshair.
+func looked_foe(runners := true) -> Unit:
+	runners = runners and selected.any(func(s: Unit) -> bool: return s.kind == Unit.Kind.CAV)
+	var u := _aimed(true, runners)
+	return u if u else _near_enemy(look_at_ground, 45.0, runners)
 
-func _aimed(ghosts: bool) -> Unit:
+func _aimed(ghosts: bool, runners := false) -> Unit:
 	var best: Unit
 	var bd := 0.09
 	var f := -cam.global_basis.z
 	for u in battle.units:
-		if u.side == 1 and u.active():
+		if u.side == 1 and (u.active() or (runners and u.fleeing() and battle.vision.sees(0, u))):
 			var seen := battle.vision.sees(0, u)
 			var g := {at = u.anchor} if seen else (ghost_of(u) if ghosts else {})
 			if g.is_empty(): continue
@@ -353,10 +357,10 @@ func _aimed(ghosts: bool) -> Unit:
 				best = u
 	return best
 
-func _near_enemy(p: Vector2, maxd: float) -> Unit:
+func _near_enemy(p: Vector2, maxd: float, runners := false) -> Unit:
 	var best: Unit
 	for u in battle.units:
-		if u.side == 1 and u.active() and u.anchor.distance_to(p) < maxd and battle.vision.sees(0, u):
+		if u.side == 1 and (u.active() or (runners and u.fleeing())) and u.anchor.distance_to(p) < maxd and battle.vision.sees(0, u):
 			maxd = u.anchor.distance_to(p)
 			best = u
 	return best

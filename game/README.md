@@ -71,6 +71,18 @@ Every battle gets a new field: grass plains, hill country or farmland. Press N w
   "out of the enemy's sight".
 - The first time an enemy comes within 150 m you get a warning and a drum roll. Space pauses, Tab is half speed.
 
+## Riding down broken units
+- Cavalry rides after men who run. It starts by itself when the unit it is fighting breaks, or when you give it **Charge** or
+  **Flank** while you look at a running enemy (the crosshair says "running"). On Hold position or Counter-flank it stays put.
+- Light cavalry is the hunter: faster, kills about twice as many, and goes on for up to 200 m. Heavy cavalry gives up after
+  about 60 m with tired horses, and rather goes straight on into the next weak formation.
+- Men who are being chased don't rally. Some throw themselves flat or run to the side. A unit cut down below a quarter of
+  its men is finished for good.
+- Riders in pursuit are in loose order: musketry hits them more and a countercharge can break them. They pull up about 70 m
+  from a steady formation, at the edge of the field, or when they lose sight of the runners.
+- A new order needs about 3 seconds to reach light cavalry in pursuit, 5 for heavy.
+- The numbers are at the end of `scripts/config.gd`, under `# pursuit`.
+
 ## The map
 Press N to show or hide it. Blue bars with numbers are your units, the short tick shows which way they face. Red bars are
 enemies you see, hollow red ones are where you last saw them. Gold outlines are places you have sent units to (green: behind a

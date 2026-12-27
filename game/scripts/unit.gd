@@ -126,6 +126,17 @@ var hunt_foe: Unit           # the enemy who slipped out of sight
 var hunt_at := Vector2.INF   # where to look for him
 var hunt_goal := Vector2.INF
 
+# --- pursuit
+var leash := false           # told to hold or to guard: he does not run after anyone
+var loose := false           # among the runners, every rider for himself
+var loose_t := 0.0           # seconds until the ranks are in order again
+var chase_from := Vector2.ZERO
+var chase_t := 0.0
+var chase_look := 0.0
+var hounded := -99.0         # routed: riders are after them until this moment
+var finished := false        # routed: ridden down, they will never rally
+var finished_t := 0.0
+
 # --- the men (one entry per man)
 var n := 0
 var pos := PackedVector2Array()
@@ -271,6 +282,16 @@ func at_guns() -> bool:
 ## Big men on big horses: dragoons and their like.
 func heavy() -> bool:
 	return look == "dragoon"
+
+## Routed and still worth riding after.
+func fleeing() -> bool:
+	return state == St.ROUT and not gone and not finished and n > 0
+
+func _by_weight(row: Dictionary) -> float:
+	return row.heavy if heavy() else row.light
+
+func charge_speed() -> float:
+	return _by_weight(Config.CHARGE_SPEED) if kind == Kind.CAV else Config.RUN
 
 func what() -> String:
 	match look:
@@ -543,7 +564,7 @@ func receive(o: Dictionary) -> void:
 	orders.append({o = o, t = react})
 
 func _apply(o: Dictionary) -> void:
-	if state == St.ROUT:
+	if state == St.ROUT or _late(o) or _sent_after(o):
 		return
 	if disobey > 0.0 and o.type != "charge":
 		orders.append({o = o, t = disobey})
@@ -553,6 +574,7 @@ func _apply(o: Dictionary) -> void:
 	elif not o.type in SIDE_ORDERS:
 		plan = "hold" if o.type in ["goto", "halt", "back", "charge"] else ""
 	if not o.type in SIDE_ORDERS:
+		leash = o.type in ["stand", "halt", "counter"]
 		own_turn = false
 		to_cover = false
 		going_back = false
@@ -789,8 +811,8 @@ func menacing() -> bool:
 
 ## How fast the whole unit is moving right now.
 func pace() -> float:
-	if state == St.CHARGE: return Config.CAV_CHARGE if kind == Kind.CAV else Config.RUN
-	if state == St.SKIRMISH or state == St.FLANK or state == St.GUARD: return drive.length()
+	if state == St.CHARGE: return charge_speed()
+	if state == St.PURSUE or state == St.SKIRMISH or state == St.FLANK or state == St.GUARD: return drive.length()
 	return top_speed() if state == St.MOVE else 0.0
 
 ## Gap in metres between the edges of two formations.
@@ -811,6 +833,7 @@ func _tire(dt: float) -> void:
 	elif state == St.HOLD or (state in [St.GUARD, St.SKIRMISH] and drive == Vector2.ZERO): r = -Config.REST
 	else:
 		r = (Config.TIRE_GALLOP if kind == Kind.CAV else Config.TIRE_RUN) * effort * (1.0 + up * Config.TIRE_CLIMB_RUN)
+		if state == St.PURSUE: r *= _by_weight(Config.CHASE_TIRES)
 		r += (Config.TIRE_MARCH + Config.TIRE_CLIMB * up) * (1.0 - effort)
 	tired = clampf(tired + r * dt, 0.0, 1.0)
 	effort = 0.0
@@ -835,6 +858,7 @@ func _think(dt: float) -> void:
 	thick = 1.0
 	if in_grove: thick = Config.GROVE_RIDE if kind == Kind.CAV else (Config.GROVE_GUNS if at_guns() else Config.GROVE_WALK)
 	disobey = maxf(0.0, disobey - dt)
+	loose_t = maxf(0.0, loose_t - dt)
 	if officer_down > 0.0:
 		officer_down -= dt
 		if officer_down <= 0.0:
@@ -862,6 +886,7 @@ func _think(dt: float) -> void:
 		gain = 0.0
 		if battle.nearest_enemy_dist(self) > 75.0: gain = 2.2
 		if near: gain += 5.0
+		if battle.time < hounded or finished: gain = 0.0
 	var cav: Unit = battle.cavalry_threat(self)
 	if cav:
 		gain -= 0.6 if form == Form.SQUARE else Config.CHARGE_FEAR
@@ -877,12 +902,15 @@ func _think(dt: float) -> void:
 	morale = clampf(morale + gain * dt, 0.0, maxf(morale_cap(), 20.0))
 
 	if state == St.ROUT:
-		if morale > Config.RALLY_AT and n > mini(25, int(start_n * 0.35)) and broke_count < 3:
+		if finished: _last_men(dt)
+		elif morale > Config.RALLY_AT and n > mini(25, int(start_n * 0.35)) and broke_count < 3:
 			state = St.HOLD
 			goal = anchor
 			face = Vector2(0, -1) if side == 0 else Vector2(0, 1)
 			goal_face = face
 			flee.fill(0)
+			fire_at.fill(0.0)
+			opp.fill(-1)
 			redress()
 			battle.say(side, "The %s has rallied!" % uname, self)
 		return
@@ -937,7 +965,8 @@ func _think(dt: float) -> void:
 		St.FLANK: _flank(dt)
 		St.GUARD: _guard(dt)
 		St.SKIRMISH: _skirmish(dt)
-	if state in [St.HOLD, St.MOVE, St.GUARD, St.FLANK, St.SKIRMISH]:
+		St.PURSUE: _pursue(dt)
+	if state in [St.HOLD, St.MOVE, St.GUARD, St.FLANK, St.SKIRMISH, St.PURSUE]:
 		var hit: Unit = battle.touching_enemy(self, 1.5)
 		# whoever is charging this unit strikes first, so that his charge counts
 		if hit and not at_guns() and not (hit.state == St.CHARGE and hit.foe == self and hit.gap(self) >= 0.5):
@@ -1238,6 +1267,7 @@ func _ride_to(p: Vector2, sp: float, dt: float) -> float:
 func _flank(dt: float) -> void:
 	flank_t += dt
 	if foe == null or not foe.active():
+		if _give_chase(foe): return
 		foe = null
 		drive = Vector2.ZERO
 		_settle()
@@ -1287,7 +1317,7 @@ func _guard(dt: float) -> void:
 		return
 	watch = prey
 	var d := prey.anchor.distance_to(anchor)
-	if (prey.menacing() and d < Config.GUARD_REACH) or d < 70.0:
+	if ((prey.menacing() or prey.state == St.PURSUE) and d < Config.GUARD_REACH) or d < 70.0:
 		battle.say(side, "%s rides out to stop the enemy cavalry!" % uname, self)
 		begin_charge(prey)
 		return
@@ -1348,7 +1378,7 @@ func _skirmish(dt: float) -> void:
 					feint = true
 					_dash()
 		1:
-			_ride_to(foe.anchor, Config.CAV_CHARGE, dt)
+			_ride_to(foe.anchor, charge_speed(), dt)
 			if g < (65.0 if feint else Config.PISTOL_RANGE):
 				sk_phase = 3 if feint else 2
 				sk_t = 0.0
@@ -1364,7 +1394,7 @@ func _skirmish(dt: float) -> void:
 				sk_t = 0.0
 		3:
 			var out := anchor - to * 60.0
-			_ride_to(out.clamp(Vector2(-355, -305), Vector2(355, 305)), Config.CAV_CHARGE * 0.95, dt)
+			_ride_to(out.clamp(Vector2(-355, -305), Vector2(355, 305)), charge_speed() * 0.95, dt)
 			if g > Config.SKIRMISH_NEAR or sk_t > 18.0:
 				sk_phase = 0
 				sk_t = 0.0
@@ -1500,9 +1530,10 @@ func _plan_flank() -> void:
 ## Nobody commands the army. Each officer does what his eyes and his character tell him.
 func _own_mind(dt: float) -> void:
 	mind_t -= dt
-	if mind_t > 0.0 or state in [St.MELEE, St.CHARGE, St.ROUT] or officer_down > 0.0 or form == Form.SQUARE:
+	if mind_t > 0.0 or state in [St.MELEE, St.CHARGE, St.ROUT, St.PURSUE, St.BREAK] or officer_down > 0.0 or form == Form.SQUARE:
 		return
 	mind_t = randf_range(4.0, 8.0) * (1.3 if personality == "cautious" else 1.0)
+	if kind == Kind.CAV and _mind_chase(): return
 	var e: Unit = battle.nearest_enemy(self, 350.0, anchor)
 	if e == null and kind == Kind.INF and not is_reserve and state == St.HOLD and personality != "cautious" and morale > 50.0 and randf() < 0.4:
 		_decided("marches his men forward to look for the enemy")
@@ -1601,6 +1632,262 @@ func _settle() -> void:
 	goal_face = face
 	state = St.GUARD if guard and kind == Kind.CAV and morale > Config.WAVERING else St.HOLD
 
+# ---------------------------------------------------------------- riding down men who run
+
+## How keen this side is on it. On Easy the enemy lets many of your men go.
+func _keen() -> float:
+	return Config.ENEMY_CHASES[Config.level] if side == 1 else 1.0
+
+## An order that reaches riders in full pursuit takes a while to get through. True: not yet.
+func _late(o: Dictionary) -> bool:
+	if state != St.PURSUE or o.type in SIDE_ORDERS:
+		return false
+	if o.has("late"):
+		_end_chase()
+		return false
+	var again := o.duplicate()
+	again.late = true
+	orders.append({o = again, t = _by_weight(Config.CHASE_OBEYS)})
+	return true
+
+## Charge or Flank against a unit that is already running: ride it down. True if that is the order.
+func _sent_after(o: Dictionary) -> bool:
+	if kind != Kind.CAV or not o.type in ["charge", "flank", "attack"]:
+		return false
+	var f: Unit = o.get("foe")
+	if f == null or not f.fleeing() or not battle.vision.sees(side, f):
+		return false
+	if disobey > 0.0:
+		orders.append({o = o, t = disobey})
+		return true
+	plan = "hold"
+	guard = false
+	leash = false
+	begin_pursuit(f)
+	return true
+
+## The unit he was fighting has broken, f may be null. Does he go after it, or for somebody else?
+func _give_chase(f: Unit) -> bool:
+	if kind != Kind.CAV or leash or guard or f == null or not f.fleeing() or not battle.vision.sees(side, f):
+		return false
+	if morale < Config.WAVERING or tired > Config.CHASE_SPENT * 0.9 or battle.touching_enemy(self, 6.0) != null:
+		return false
+	if heavy():
+		var next := _next_foe()
+		if next:
+			battle.say(side, "%s goes straight on into the enemy %s!" % [uname, next.uname], self)
+			begin_charge(next)
+			return true
+	if gap(f) > _by_weight(Config.CHASE_START) or randf() > _keen() or _wall_ahead((f.anchor - anchor).normalized()) != null:
+		return false
+	begin_pursuit(f)
+	return true
+
+func begin_pursuit(f: Unit) -> void:
+	foe = f
+	state = St.PURSUE
+	loose = false
+	chase_t = 0.0
+	chase_look = 0.0
+	disobey = 0.0
+	drive = Vector2.ZERO
+	opp.fill(-1)
+	fire_at.fill(0.0)
+	battle.sfx.play("cheer", Terrain.v3(anchor, 2), 2.0)
+	battle.say(side, "%s rides after the fleeing %s!" % [uname, f.uname], self)
+
+## A shaken or half turned formation close ahead, for heavy cavalry that has just broken another.
+func _next_foe() -> Unit:
+	var best: Unit
+	var bd := Config.CHASE_NEXT
+	for e: Unit in battle.units:
+		if e.side == side or not e.active() or e.form == Form.SQUARE or not battle.vision.sees(side, e):
+			continue
+		var to := (e.anchor - anchor).normalized()
+		var open := e.morale < Config.SHAKEN or e.state == St.MELEE or -to.dot(e.face) < 0.3
+		var d := gap(e)
+		if open and d < bd and to.dot(face) > 0.3:
+			bd = d
+			best = e
+	return best
+
+## Steady enemies in good order ahead of loose riders, or cavalry coming straight at them.
+func _wall_ahead(dir: Vector2) -> Unit:
+	for e: Unit in battle.units:
+		if e.side == side or not e.active() or not battle.vision.sees(side, e):
+			continue
+		var g := gap(e)
+		if g > Config.CHASE_STOP:
+			continue
+		var near := g < Config.CHASE_STOP * 0.7
+		if e.kind == Kind.CAV:
+			# riders who look at their prey notice other horsemen late
+			if near and e.menacing() and e.foe == self: return e
+		elif e.morale > Config.SHAKEN and e.state != St.MELEE and (near or (e.anchor - anchor).dot(dir) > g * 0.25 or (e.anchor - anchor).normalized().dot(drive) > 1.0):
+			return e
+	return null
+
+func _pursue(dt: float) -> void:
+	chase_t += dt
+	loose_t = _by_weight(Config.CHASE_REFORM)
+	if foe and foe.active():
+		# they have rallied before he got there
+		var f := foe
+		if gap(f) < 40.0: begin_charge(f)
+		else: _end_chase()
+		return
+	if foe == null or not foe.fleeing():
+		foe = _more_runners()
+		if foe == null:
+			_end_chase()
+			return
+	var d := foe.anchor - anchor
+	var dir := d.normalized() if d.length() > 6.0 else face
+	if not loose:
+		_ride_to(foe.anchor, _by_weight(Config.CHASE_SPEED) if d.length() < 120.0 else Config.CAV_TROT * 1.5, dt)
+		if d.length() < 24.0:
+			loose = true
+			chase_from = anchor
+			chase_t = 0.0
+		elif chase_t > 60.0:
+			_end_chase()
+			return
+	else:
+		_on_ground(1.0, dir, 1.0)
+		face = face.slerp(dir, minf(1.0, dt * 2.0)).normalized()
+		foe.hounded = battle.time + Config.CHASE_HOUNDED
+		if foe.n < foe.start_n * Config.CHASE_FINISHED:
+			foe.cut_to_pieces()
+			return
+		var far := anchor.distance_to(chase_from)
+		if far > _by_weight(Config.CHASE_REACH) * _keen() or chase_t > _by_weight(Config.CHASE_TIME) or tired > Config.CHASE_SPENT:
+			battle.say(side, "%s breaks off the pursuit and forms up again" % uname, self)
+			_end_chase()
+			return
+	chase_look -= dt
+	if chase_look > 0.0:
+		return
+	chase_look = 0.4
+	if absf(anchor.x) > Config.CHASE_EDGE.x or absf(anchor.y) > Config.CHASE_EDGE.y:
+		_end_chase()
+	elif not battle.vision.sees(side, foe):
+		battle.say(side, "%s has lost sight of the runners" % uname, self)
+		_end_chase()
+	else:
+		var wall := _wall_ahead(dir)
+		if wall:
+			battle.say(side, "%s pulls up before the enemy %s" % [uname, wall.uname], self)
+			_end_chase(wall)
+
+## Light cavalry that has finished one unit takes the next one if it runs close by.
+func _more_runners() -> Unit:
+	if not heavy() and loose:
+		for e: Unit in battle.units:
+			if e.side != side and e.fleeing() and battle.vision.sees(side, e) and e.anchor.distance_to(anchor) < 60.0:
+				return e
+	return null
+
+## Sound the recall: ranks closed again where they are, or out of musket shot of whoever stopped them.
+func _end_chase(wall: Unit = null) -> void:
+	foe = null
+	loose = false
+	drive = Vector2.ZERO
+	opp.fill(-1)
+	loose_t = _by_weight(Config.CHASE_REFORM)
+	for q: Dictionary in orders: q.t = minf(q.t, 0.5)
+	if wall: face = (wall.anchor - anchor).normalized()
+	_settle()
+	redress()
+	if wall and wall.kind != Kind.CAV:
+		goal = (anchor - face * 75.0).clamp(-Config.CHASE_EDGE, Config.CHASE_EDGE)
+		state = St.MOVE
+
+## One rider among the runners: pick a man, cut at him in passing, ride on to the next.
+func _ride_down(i: int, p: Vector2, v: Vector2, dt: float) -> Vector2:
+	var on := foe.n
+	var o := opp[i]
+	if o >= on or (o >= 0 and foe.fire_at[o] > 0.0): o = -1
+	var bd := p.distance_squared_to(foe.pos[o]) if o >= 0 else 1e9
+	for k in 4:
+		var c := randi() % on
+		var to := foe.pos[c] - p
+		var dd := to.length_squared() * (1.0 if to.dot(v) > 0.0 else 2.0) * (1.0 if to.dot(face) > 0.0 else 2.5)
+		if dd < bd and foe.fire_at[c] <= 0.0:
+			bd = dd
+			o = c
+	opp[i] = o
+	var sp := _by_weight(Config.CHASE_SPEED) * going * thick * (0.9 + 0.2 * skill[i])
+	var aim := anchor + face * 12.0 - p
+	if o >= 0:
+		var q := foe.pos[o]
+		var d := p.distance_to(q)
+		if d < 2.8 and randf() < dt * _by_weight(Config.CHASE_SWING):
+			_cut(i, o, p)
+			opp[i] = -1
+			return v
+		# beside him he only goes a little faster than the man runs
+		if p.distance_to(anchor) < _by_weight(Config.CHASE_SPREAD) or d < 8.0: aim = q + foe.vel[o] * 0.3 - p
+		if d < 7.0: sp = minf(sp, foe.vel[o].length() + 3.0)
+	if v.length_squared() < 1.0:
+		return aim.normalized() * sp
+	# horses turn in a curve
+	return v.normalized().rotated(clampf(v.angle_to(aim), -dt * 5.0, dt * 5.0)) * sp
+
+func _cut(i: int, o: int, p: Vector2) -> void:
+	var c := _by_weight(Config.CHASE_KILL) * skill[i] * Config.skill(side) * (1.0 - Config.TIRED_BLOW * tired)
+	if foe.kind == Kind.CAV: c *= 0.5
+	if randf() < c:
+		foe.kill(o, p)
+		kills[i] += 1
+		kills_total += 1
+	elif foe.kind != Kind.CAV and randf() < Config.CHASE_FLAT:
+		foe.fire_at[o] = randf_range(4.0, 9.0)
+	elif randf() < Config.CHASE_SCATTER:
+		foe.opp[o] = -2 if randf() < 0.5 else -3
+
+## So few are left that nobody will form them up again. They run in all directions and leave the battle.
+func cut_to_pieces() -> void:
+	if finished: return
+	finished = true
+	finished_t = 0.0
+	battle.on_finished(self)
+
+func _last_men(dt: float) -> void:
+	finished_t += dt
+	if finished_t > Config.CHASE_LAST:
+		gone = true
+		visible = false
+
+## Struck while the riders are scattered: they have no weight and little heart to meet it.
+func _caught_loose(by: Unit) -> void:
+	if loose_t <= 0.0 or kind != Kind.CAV:
+		return
+	loose_t = 0.0
+	loose = false
+	if by.kind == Kind.CAV and by.state == St.CHARGE:
+		morale -= Config.CHASE_CAUGHT
+		tired = minf(1.0, tired + 0.15)
+		battle.say(side, "%s is caught in loose order!" % uname, self)
+
+## Nobody commands: hussars go for runners by themselves, and tired riders rest.
+func _mind_chase() -> bool:
+	if state == St.FLANK:
+		return false
+	if tired > Config.GENERAL_SPENT:
+		var near: Unit = battle.nearest_enemy(self, 120.0, anchor)
+		if near and state != St.MOVE:
+			_decided("pulls his tired horses back to rest")
+			_apply({type = "back"})
+		return true
+	if heavy() or leash or morale < 45.0 or randf() > _keen():
+		return false
+	for e: Unit in battle.units:
+		if e.side != side and e.fleeing() and battle.vision.sees(side, e) and e.anchor.distance_to(anchor) < 130.0 and _wall_ahead((e.anchor - anchor).normalized()) == null:
+			_decided("rides after the fleeing %s" % e.uname)
+			begin_pursuit(e)
+			return true
+	return false
+
 func _initiative() -> void:
 	# a cut-off officer falls back on his own character
 	if battle.time - last_order_t < 45.0 or state != St.HOLD or kind != Kind.INF or is_reserve:
@@ -1623,6 +1910,9 @@ func rout() -> void:
 	broke_count += 1
 	foe = null
 	target = null
+	loose = false
+	opp.fill(-1)       # from now on -2 and -3 mean: runs off to the left or right
+	fire_at.fill(0.0)  # and this: lies flat for so long
 	morale = minf(morale, 10.0)
 	battle.on_rout(self)
 
@@ -1678,6 +1968,7 @@ func _march(dt: float) -> void:
 func _charge(dt: float) -> void:
 	charge_t += dt
 	if foe == null or not foe.active():
+		if _give_chase(foe): return
 		foe = null
 		_settle()
 		redress()
@@ -1689,7 +1980,7 @@ func _charge(dt: float) -> void:
 		return
 	var d := foe.anchor - anchor
 	var g := gap(foe)
-	var top := Config.CAV_CHARGE if kind == Kind.CAV else Config.RUN
+	var top := charge_speed()
 	var sp := lerpf(top_speed(), top, clampf(charge_t / 3.0, 0.0, 1.0))
 	var hard := sp / top
 	if kind == Kind.CAV and g > 110.0:
@@ -1724,6 +2015,8 @@ func _charge(dt: float) -> void:
 			f.morale -= 6.0 * shock
 
 func enter_melee(f: Unit) -> void:
+	_caught_loose(f)
+	f._caught_loose(self)
 	if at_guns(): _leave_guns(null)
 	if f.at_guns() and f.state != St.ROUT: f._leave_guns(null)
 	foe = f
@@ -1749,6 +2042,7 @@ func _melee(_dt: float) -> void:
 		c += pos[i]
 	anchor = anchor.lerp(c / ceilf(n / 4.0), 0.1)
 	if foe == null or not foe.active():
+		if _give_chase(foe): return
 		var hit: Unit = battle.touching_enemy(self, 6.0)
 		if hit:
 			enter_melee(hit)
@@ -1772,18 +2066,19 @@ func tick(dt: float) -> void:
 	var r := right()
 	var cavalry := kind == Kind.CAV
 	var walk := top_speed() * going * thick
-	var fast := (Config.CAV_CHARGE * 1.1 if cavalry else Config.RUN) * maxf(going, 1.0) * thick
+	var fast := (charge_speed() * 1.1 if cavalry else Config.RUN) * maxf(going, 1.0) * thick
 	var lead := Vector2.ZERO
 	if state == St.MOVE:
 		var gd := goal - anchor
 		if gd.length() > 0.5: lead = gd.normalized() * walk * 0.9
-	elif state in [St.FLANK, St.GUARD, St.SKIRMISH]:
+	elif state in [St.FLANK, St.GUARD, St.SKIRMISH, St.PURSUE]:
 		lead = drive * 0.9
 		walk = maxf(Config.CAV_TROT * 1.6, drive.length() * 1.1)
 	elif state == St.CHARGE and foe:
 		walk = fast
 		lead = (foe.anchor - anchor).normalized() * fast * 0.7 * minf(going, 1.0) if battle.vision.sees(side, foe) else drive * 0.9
 	var routed := state == St.ROUT
+	var hunting := state == St.PURSUE and loose and foe != null and foe.fleeing()
 	var melee := state == St.MELEE and foe != null and not foe.gone
 	var home := Vector2(0, 1) if side == 0 else Vector2(0, -1)
 	var run_dir := home
@@ -1829,9 +2124,22 @@ func tick(dt: float) -> void:
 		var na := A_IDLE
 		if routed:
 			var j := sin(float(ident[i] % 628) * 0.01) * 0.5
+			if finished: j *= 2.6
+			if opp[i] < -1: j += 0.9 if opp[i] == -2 else -0.9
 			want = run_dir.rotated(j) * fast * (0.75 + 0.35 * nerve[i])
-			look_dir = run_dir
+			look_dir = run_dir if opp[i] >= -1 else want.normalized()
 			na = A_RUN
+			if fire_at[i] > 0.0:
+				# flat on the ground until the riders are past
+				fire_at[i] -= dt
+				want = Vector2.ZERO
+				look_dir = F[i]
+				na = A_DEAD
+		elif hunting:
+			want = _ride_down(i, p, V[i], dt)
+			look_dir = want.normalized()
+			na = A_MELEE if opp[i] >= 0 and opp[i] < foe.n and p.distance_squared_to(foe.pos[opp[i]]) < 30.0 else 7.0
+			if not foe.fleeing(): hunting = false
 		elif melee:
 			var on := foe.n
 			var o := opp[i]
@@ -1895,7 +2203,7 @@ func tick(dt: float) -> void:
 						reload[i] = Config.PISTOL_RELOAD * randf_range(0.7, 1.2)
 						battle.pistol(self, i, p, look_dir)
 						if foe == null or foe.gone: break
-			elif state == St.CHARGE:
+			elif state == St.CHARGE or state == St.PURSUE:
 				na = A_MELEE if not cavalry else 7.0
 			elif foot:
 				var rl := reload[i]
@@ -1999,20 +2307,26 @@ func tick(dt: float) -> void:
 		if hop[i] > 0.0:
 			ag = Config.HOP - hop[i]
 			na = A_HOP_RUN if routed and not cavalry else A_HOP
+		var c13 := minf(ag, 60.0)
+		var c14 := v.x
+		if na == A_DEAD:
+			# the shader wants the moment he went down, as for the dead
+			c13 = floorf(battle.time - ag)
+			c14 = battle.time - ag - c13
 		if split and coat[i] == 1:
 			var c := n2 * 16
 			n2 += 1
 			B2[c] = -fc.y; B2[c + 2] = -fc.x; B2[c + 3] = p.x
 			B2[c + 5] = height[i]; B2[c + 7] = y
 			B2[c + 8] = fc.x; B2[c + 10] = -fc.y; B2[c + 11] = p.y
-			B2[c + 12] = na; B2[c + 13] = minf(ag, 60.0); B2[c + 14] = v.x; B2[c + 15] = v.y
+			B2[c + 12] = na; B2[c + 13] = c13; B2[c + 14] = c14; B2[c + 15] = v.y
 		else:
 			var b := n1 * 16
 			n1 += 1
 			B[b] = -fc.y; B[b + 2] = -fc.x; B[b + 3] = p.x
 			B[b + 5] = height[i]; B[b + 7] = y
 			B[b + 8] = fc.x; B[b + 10] = -fc.y; B[b + 11] = p.y
-			B[b + 12] = na; B[b + 13] = minf(ag, 60.0); B[b + 14] = v.x; B[b + 15] = v.y
+			B[b + 12] = na; B[b + 13] = c13; B[b + 14] = c14; B[b + 15] = v.y
 		i += 1
 	pos = P
 	vel = V
@@ -2027,6 +2341,14 @@ func tick(dt: float) -> void:
 			gone = true
 			visible = false
 			return
+	elif state == St.PURSUE and loose:
+		drive = drive.lerp((csum / n - anchor) / dt, 0.2)
+		anchor = csum / n
+	if finished:
+		# they slip away one by one
+		var left := clampf(1.6 - 1.6 * finished_t / Config.CHASE_LAST, 0.0, 1.0)
+		n1 = ceili(n1 * left)
+		n2 = ceili(n2 * left)
 	mm.buffer = buf
 	mm.visible_instance_count = n1
 	if split:
@@ -2110,8 +2432,8 @@ func frame(now: float) -> void:
 			ack.rotation.z = sin(now * 7.0) * 0.6
 	var sp := 0.0
 	if state == St.MOVE: sp = top_speed() * going * thick
-	elif state in [St.FLANK, St.GUARD, St.SKIRMISH]: sp = drive.length()
-	elif state == St.CHARGE: sp = Config.CAV_CHARGE if kind == Kind.CAV else Config.RUN
+	elif state in [St.FLANK, St.GUARD, St.SKIRMISH, St.PURSUE]: sp = drive.length()
+	elif state == St.CHARGE: sp = charge_speed()
 	var op := to_world(Vector2(half_w + 1.6, -0.5))
 	if state == St.ROUT and n > 0:
 		op = pos[0] + mface[0]
