@@ -45,6 +45,14 @@ func _look_for(k: int) -> void:
 		var g := battle.generals[s]
 		general_seen[s] = battle.over or _held(g, _find_spot(g, g.pos, 2.4, 1 - s))
 		if s == 1: g.visible = general_seen[1]
+		# the generals who came along with the enemy: seen when you see them
+		for i in range(2, battle.generals.size()):
+			var o := battle.generals[i]
+			if o.side != 1: continue
+			var here: bool = battle.over or _held(o, _find_spot(null, o.pos, 2.4, 0))
+			o.visible = here
+			battle.nets[i].figure.visible = here
+			battle.nets[i].big_flag.visible = here
 	else:
 		var s := k - count - 2
 		var net := battle.nets[s]
@@ -100,7 +108,7 @@ func _watchers(by: int) -> Array:
 	var out := []
 	for u in battle.units:
 		if u.side == by and u.active(): out.append(u)
-	if battle.generals[by].up(): out.append(battle.generals[by])
+	for g in battle.generals: if g.side == by and g.up(): out.append(g)
 	if battle.nets[by].post_down <= 0.0 and battle.nets[by].post_move == Vector2.INF: out.append(battle.nets[by])
 	return out
 

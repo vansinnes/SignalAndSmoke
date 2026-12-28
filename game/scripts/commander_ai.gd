@@ -7,6 +7,8 @@ enum Phase {FORM, ADVANCE, FIGHT}
 
 var battle: Node
 var side := 1
+var corps := 0               # which part of the army is his
+var me := 1                  # his place in battle.generals and battle.nets
 var t := 0.0
 var think := 3.0
 var last := {}               # unit -> when he last sent it an order
@@ -50,19 +52,19 @@ func step(dt: float) -> void:
 	t += dt
 	reserve_cd -= dt
 	think -= dt
-	var g: General = battle.generals[side]
+	var g: General = battle.generals[me]
 	_ride(g)
 	if think > 0.0 or battle.over or not g.up():
 		return
 	think = Config.ENEMY_THINKS[Config.level] if side == 1 else 1.6
 	_look()
 	_phase()
-	if battle.nets[side].msgs.size() > 3:
+	if battle.nets[me].msgs.size() > 3:
 		return
-	var budget := 2
-	if _command_line(): budget -= 1
+	var budget := 2 - _first()
+	if budget > 0 and _command_line(): budget -= 1
 	if budget > 0 and _command_ambush(): budget -= 1
-	var mine: Array = battle.units.filter(func(u: Unit) -> bool: return u.side == side and u.active() and u != ambush)
+	var mine: Array = battle.units.filter(func(u: Unit) -> bool: return _own(u) and u.active() and u != ambush)
 	mine.shuffle()
 	mine.sort_custom(func(a: Unit, b: Unit) -> bool: return float(last.get(a, -99.0)) < float(last.get(b, -99.0)))
 	for u: Unit in mine:
@@ -76,9 +78,17 @@ func step(dt: float) -> void:
 		last[u] = t
 		budget -= 1
 
+## Is this one of his own units?
+func _own(u: Unit) -> bool:
+	return u.side == side and u.corps == corps
+
+## What he does before anything else. An allied general looks after his friend here. Returns the orders spent.
+func _first() -> int:
+	return 0
+
 ## One message, the same for everyone in it except for the details.
 func _send(type: String, orders: Dictionary) -> void:
-	battle.nets[side].send(orders.keys(), type, orders)
+	battle.nets[me].send(orders.keys(), type, orders)
 	for u: Unit in orders:
 		last[u] = t
 
@@ -154,7 +164,7 @@ func _nearest(p: Vector2, only_inf := false, now := false) -> Dictionary:
 	return best
 
 func _all(kind: Unit.Kind) -> Array:
-	return battle.units.filter(func(u: Unit) -> bool: return u.side == side and u.kind == kind and u.active())
+	return battle.units.filter(func(u: Unit) -> bool: return _own(u) and u.kind == kind and u.active())
 
 ## The companies of the first line, from left to right.
 func _line() -> Array:
@@ -169,7 +179,11 @@ func _middle(list: Array) -> Vector2:
 	return c / list.size() if list.size() > 0 else line_at
 
 func _free(u: Unit) -> bool:
-	return u.state in [Unit.St.HOLD, Unit.St.MOVE] and u.form != Unit.Form.SQUARE
+	return u.state in [Unit.St.HOLD, Unit.St.MOVE] and u.form != Unit.Form.SQUARE and not _busy(u)
+
+## Is he away on a special errand?
+func _busy(_u: Unit) -> bool:
+	return false
 
 func _steady(f: Unit) -> bool:
 	return f.kind == Unit.Kind.INF and f.morale > Config.SHAKEN and f.state != Unit.St.ROUT and f.state != Unit.St.MELEE
@@ -278,7 +292,7 @@ func _in_place(line: Array) -> bool:
 		if places.has(u) and u.anchor.distance_to(places[u]) > (6.0 if u.state == Unit.St.MOVE else 20.0):
 			return false
 	# the ones who have not even read the order yet
-	return not battle.nets[side].msgs.any(func(m: Dictionary) -> bool: return m.type == "goto" and m.to.size() > 0 and m.to.keys().any(func(u: Unit) -> bool: return places.has(u)))
+	return not battle.nets[me].msgs.any(func(m: Dictionary) -> bool: return m.type == "goto" and m.to.size() > 0 and m.to.keys().any(func(u: Unit) -> bool: return places.has(u)))
 
 ## Send the companies to their places around line_at.
 func _dress(line: Array) -> bool:
@@ -299,10 +313,14 @@ func _dress(line: Array) -> bool:
 func _next_bound(line: Array) -> void:
 	var c := Vector2.ZERO
 	var k := 0
-	for e: Dictionary in known:
-		if e.u.kind == Unit.Kind.INF and not e.u.is_reserve:
-			c += e.at
-			k += 1
+	var r := Vector2(-line_face.y, line_face.x)
+	var ahead := known.filter(func(e: Dictionary) -> bool: return e.u.kind == Unit.Kind.INF and not e.u.is_reserve)
+	if battle.generals.size() > 2:
+		var near := ahead.filter(func(e: Dictionary) -> bool: return absf((e.at - line_at).dot(r)) < 130.0)
+		if not near.is_empty(): ahead = near
+	for e: Dictionary in ahead:
+		c += e.at
+		k += 1
 	if k == 0 and known.size() > 0:
 		c = known[0].at
 		k = 1
@@ -481,7 +499,7 @@ func _ride(g: General) -> void:
 	var k := 0
 	var worst: Unit
 	for u: Unit in battle.units:
-		if u.side == side and u.active() and u.kind == Unit.Kind.INF and not u.is_reserve:
+		if _own(u) and u.active() and u.kind == Unit.Kind.INF and not u.is_reserve:
 			c += u.anchor
 			k += 1
 			if u.morale < 50.0 and (worst == null or u.morale < worst.morale):
@@ -501,7 +519,7 @@ func _ride(g: General) -> void:
 # ---------------------------------------------------------------- one unit at a time
 
 func _decide(u: Unit) -> Dictionary:
-	if t - float(last.get(u, -99.0)) < 6.0 or u.state in [Unit.St.MELEE, Unit.St.PURSUE, Unit.St.BREAK] or _pending(u):
+	if _busy(u) or t - float(last.get(u, -99.0)) < 6.0 or u.state in [Unit.St.MELEE, Unit.St.PURSUE, Unit.St.BREAK] or _pending(u):
 		return {}
 	if u.is_reserve and not raised.has(u):
 		return _reserve(u)
@@ -512,7 +530,7 @@ func _decide(u: Unit) -> Dictionary:
 
 ## Is an order still on its way to this unit?
 func _pending(u: Unit) -> bool:
-	var net: SignalNet = battle.nets[side]
+	var net: SignalNet = battle.nets[me]
 	return not u.orders.is_empty() or net.msgs.any(func(m: Dictionary) -> bool: return m.to.has(u)) or net.riders.any(func(r: Dictionary) -> bool: return r.u == u)
 
 func _eyes() -> Array[Vector2]:
@@ -629,7 +647,7 @@ func _company(u: Unit) -> Dictionary:
 		return {type = "line"} if cav == null and u.form_t > 8.0 else {}
 	if u.n < u.start_n * 0.66 and reserve_cd <= 0.0:
 		for r: Unit in battle.units:
-			if r.side == side and r.is_reserve and r.active() and r != ambush and not raised.has(r):
+			if _own(r) and r.is_reserve and r.active() and r != ambush and not raised.has(r):
 				reserve_cd = 22.0
 				return {type = "reserve", to = u, who = r}
 	var near := _nearest(u.anchor, false, true)

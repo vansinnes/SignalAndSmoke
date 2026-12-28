@@ -77,7 +77,7 @@ func _watch_enemy(dt: float) -> void:
 	for e in battle.units:
 		if e.side != 1 or not e.active() or not battle.vision.sees(0, e): continue
 		for u in battle.units:
-			if u.side == 0 and u.active() and u.gap(e) < ALARM:
+			if u.yours() and u.active() and u.gap(e) < ALARM:
 				alarm_at = battle.time
 				battle.sfx.play("drum", battle.player.cam.position, 6.0, 0)
 				return
@@ -263,6 +263,11 @@ func _wind(c: Vector2, yaw: float) -> void:
 
 func _tags() -> void:
 	var cam := battle.player.cam
+	for i in range(2, battle.generals.size()):
+		var g := battle.generals[i]
+		var q := Terrain.v3(g.pos, 6.0)
+		if g.side == 0 and g.up() and not cam.is_position_behind(q):
+			txt(cam.unproject_position(q) - Vector2(100, 0), g.title, 17, Color(0.7, 1, 0.72), HORIZONTAL_ALIGNMENT_CENTER, 200)
 	for u in battle.units:
 		if u.side != 0 or u.gone:
 			continue
@@ -270,6 +275,10 @@ func _tags() -> void:
 		if cam.is_position_behind(p):
 			continue
 		var s := cam.unproject_position(p)
+		if not u.yours():
+			draw_circle(s, 7, Color(0.16, 0.42, 0.24, 0.85))
+			draw_arc(s, 7, 0, TAU, 16, PAPER, 1.2, true)
+			continue
 		var sel := u in battle.player.selected
 		draw_circle(s, 12, Color(1, 0.82, 0.3, 0.95) if sel else Color(0.1, 0.15, 0.3, 0.75))
 		draw_string(font, s + Vector2(-12, 5), str(u.key), HORIZONTAL_ALIGNMENT_CENTER, 24, 15, Color.BLACK if sel else PAPER)
@@ -281,7 +290,7 @@ func hidden(u: Unit) -> bool:
 
 func _cards(w: float, h: float) -> void:
 	card_rects.clear()
-	var mine := battle.units.filter(func(u: Unit) -> bool: return u.side == 0)
+	var mine := battle.units.filter(func(u: Unit) -> bool: return u.yours())
 	var cw := minf(148.0, (w - 40.0) / mine.size() - 6.0)
 	var x := (w - mine.size() * (cw + 6)) * 0.5
 	for u: Unit in mine:

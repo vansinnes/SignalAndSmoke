@@ -85,10 +85,10 @@ func draw(hud: Hud, o: Vector2) -> void:
 			var g := b.player.ghost_of(u)
 			if not g.is_empty(): _hollow(hud, o + _in(g.at), g.face, u.half_w, Color(1, 0.4, 0.33, 1.0 - 0.8 * (b.time - g.t) / Player.GHOST_TIME))
 	for u in b.units:
-		if u.side == 0 and not u.gone: _bar(hud, o, u, MINE if u.state != Unit.St.ROUT else Color(MINE, 0.5), u in b.player.selected)
+		if u.side == 0 and not u.gone: _bar(hud, o, u, (MINE if u.yours() else Color(0.45, 0.9, 0.55)) if u.state != Unit.St.ROUT else Color(MINE, 0.5), u in b.player.selected)
 	# numbers last, so that no bar covers them
 	for u in b.units:
-		if u.side == 0 and not u.gone:
+		if u.yours() and not u.gone:
 			var c := o + _in(u.anchor) - u.face * 9.0 + Vector2(-10, 4)
 			hud.txt(c, str(u.key), 10, GOLD if u in b.player.selected else PAPER, HORIZONTAL_ALIGNMENT_CENTER, 20)
 	# the signal post: a mast with a flag. You: a gold arrow that points where you look

@@ -1,5 +1,22 @@
 # Patch notes
 
+## 28 December 2026: Generals Together
+
+### New
+- **Hire generals:** the Generals page (G) shows your generals and three officers who want an army. Each has a manner: Bold, Steady, Swift or Careful.
+- **Bigger armies:** up to three generals can march together. Friends and allies within 45 km also come to a battle.
+- **Joint battles:** you lead your own army, and the other generals lead theirs beside you. They keep in line with you, attack when you attack, send units to your men in trouble, meet cavalry that rides at you, fire at what you attack and cover you when you fall back. They tell you what they do.
+- **Ask for help:** T in battle asks the nearest general to help where you look. The enemy's generals work together in the same way.
+
+### Changed
+- **One turn is one week.** Armies march about 270 km a week and ships sail 480. Stockholm to Copenhagen takes about three to four weeks.
+- **Cities:** an undefended enemy city falls the week after you arrive.
+- **Training:** line and light infantry 2 weeks, grenadiers and cavalry 3, artillery 4, transport ships 1. A barracks trains one unit at a time for each level.
+- **Building:** farms and lumber mills 3 weeks, coal mines, textile mills and barracks 4, iron works and ports 5.
+- **Money and goods** are much scarcer. The people now use lumber, coal and textiles themselves, and grow angry when there are none.
+- **Raising an army** needs a general who is free.
+- Campaigns saved before this version can't be continued.
+
 ## 28 December 2026: The Campaign
 
 ### New

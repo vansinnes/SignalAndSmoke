@@ -11,29 +11,32 @@ func _ready():
 	RenderingServer.render_loop_enabled = false # needs --fixed-fps
 	reparent.call_deferred(get_tree().root); await wait(2); get_tree().current_scene = null
 	seed(5); Realm.new_game("ru")
-	for q in [["Moscow", ["line", "line", "light", "light", "gunner", "hussar", "dragoon", "line", "line", "line"], ["line", "line", "line", "hussar"], 110], ["Innsbruck", ["grenadier", "line", "gunner", "gunner"], ["hussar", "hussar", "dragoon", "line", "light"], 20], ["Kharkov", ["hussar"], ["line", "gunner"], 20]]:
+	var big = ["grenadier", "line", "line", "line", "light", "hussar", "dragoon", "gunner", "line", "line"]
+	for q in [["Kiev", [big, big], [big, big], 2], ["Berlin", [big, big, big], [big, big], 3], ["Kharkov", [["hussar"], ["line", "gunner"]], [["line", "light"]], 20]]:
 		get_tree().change_scene_to_file("res://campaign.tscn"); await wait(6)
 		var t = get_tree().current_scene; t.desk._shut()
-		Realm.S.day = q[3]; Realm.S.armies.clear(); Realm.S.fights.clear(); Realm.S.mail.clear()
+		Realm.S.week = q[3]; Realm.S.armies.clear(); Realm.S.fights.clear(); Realm.S.mail.clear()
 		var at = World.city(Realm.find(q[0])) + Vector2(20, 5)
-		var a = Realm.raise("ru", at, q[1].map(func(l): return Realm.recruit("ru", l))); var d = Realm.raise(["fr", "ot", "fr"][int(q[3]) % 3], at + Vector2(9, 0), q[2].map(func(l): return Realm.recruit("fr", l)))
-		if not Realm.at_war("ru", d.nat): Realm._to_war("ru", d.nat)
-		var f = {a = d.id, d = a.id, pos = at, day = 0}; Realm.S.fights.append(f)
-		if OS.has_environment("PICS"): t.desk._battle(f); await wait(30); await snap(("m" if q[0] == "Moscow" else "t") + "0")
-		var before = Realm.men(a.units); var his = Realm.men(d.units)
+		var a = q[1].map(func(c): return Realm.raise("ru", at, c.map(func(l): return Realm.recruit("ru", l)))); var d = q[2].map(func(c): return Realm.raise("fr", at + Vector2(9, 0), c.map(func(l): return Realm.recruit("fr", l))))
+		for g in [a, d]: for k in range(1, g.size()): Realm.join_up(g[0], g[k])
+		if not Realm.at_war("ru", "fr"): Realm._to_war("ru", "fr")
+		Realm.S.fights.clear(); Realm._clash(d[0], a[0].id, {}); var f = Realm.S.fights[0]
+		if OS.has_environment("PICS"): t.desk._battle(f); await wait(30); await snap("t0")
 		t.fight(f); await wait(8)
 		var b = get_tree().current_scene
-		print("INFO ", q[0], " kind ", Terrain.kind, " ", Terrain.here, " units ", b.units.map(func(u): return "%d%s%s" % [u.key, u.look, "*" if u.is_reserve else ""]))
-		if OS.has_environment("PICS"): await wait(5); await snap(("m" if q[0] == "Moscow" else "t") + "1"); 
+		print("INFO ", q[0], " generals ", b.generals.map(func(g): return g.title), " units ", b.units.size(), " ais ", b.ais.size())
+		if OS.has_environment("PICS"): await wait(5); await snap("t1")
 		b.player.deploy.begin()
-		if OS.has_environment("PICS"): await wait(60); await snap(("m" if q[0] == "Moscow" else "t") + "2")
-		var n = 0
-		b.player.selected.assign(b.units.filter(func(u): return u.side == 0)); b.ais.append(CommanderAI.new()); b.ais[1].battle = b; b.ais[1].side = 0
-		while not b.over and n < 60 * int(OS.get_environment("LONG") if OS.has_environment("LONG") else "840"): await get_tree().process_frame; n += 1
-		print("INFO over %s after %d s, winner %d" % [b.over, b.time, b.winner])
-		await wait(260)
-		if OS.has_environment("PICS"): b.hud.end_t = 9.0; await snap(("m" if q[0] == "Moscow" else "t") + "3")
-		b.report_back(not b.over); await wait(8)
+		if OS.has_environment("PICS"): await wait(60); await snap("t2")
+		var me = CommanderAI.new(); me.battle = b; me.side = 0; me.me = 0; b.ais.append(me)   # stands in for the player
+		var n = 0; var t0 = Time.get_ticks_msec(); var lines = []
+		while not b.over and n < 60 * int(OS.get_environment("LONG") if OS.has_environment("LONG") else "840"):
+			await get_tree().process_frame; n += 1
+			for l in b.hud.lines.map(func(x): return x.t): if "\"" in str(l) and not str(l) in lines: lines.append(str(l)); print("   %d s %s" % [b.time, str(l).substr(0, 150)])
+			if OS.has_environment("PICS") and n == 60 * 75: await snap("t3")
+		print("INFO over %s after %d s, winner %d, %.1f ms per frame" % [b.over, b.time, b.winner, float(Time.get_ticks_msec() - t0) / n])
+		await wait(10); b.report_back(not b.over); await wait(8)
 		print("PASS back on the map" if get_tree().current_scene is MapTable and Realm.S.fights.is_empty() else "FAIL not back")
-		print("INFO mine %d -> %d, his %d -> %d; %s" % [before, Realm.men(Realm.S.armies[a.id].units) if Realm.S.armies.has(a.id) else 0, his, Realm.men(Realm.S.armies[d.id].units) if Realm.S.armies.has(d.id) else 0, Realm.S.log[-1][1]])
+		print("INFO ", Realm.S.armies.values().map(func(x): return "%s %d" % [x.leader, Realm.men(x.units)]), " ", Realm.S.log.slice(-2).map(func(x): return x[1]))
+		if OS.has_environment("ONE"): break
 	get_tree().quit()

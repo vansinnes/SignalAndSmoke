@@ -177,11 +177,24 @@ func _key(e: InputEventKey) -> void:
 		var g := battle.generals[0]
 		if g.speech():
 			battle.hud.log_line("You wave your hat and call to the men! %d units cheer" % g.saluted, Color(1, 0.85, 0.4))
+	elif k == KEY_T:
+		_ask_for_help()
 	elif k == KEY_N:
 		battle.hud.map_on = not battle.hud.map_on
 	elif k == KEY_M:
 		battle.nets[0].move_post(look_at_ground)
 		battle.hud.log_line("The signal post packs up and moves", Color(1, 0.93, 0.75))
+
+## T: ask the general who came along to help here: against the enemy you look at, by the unit you have chosen, or on that ground.
+func _ask_for_help() -> void:
+	var friends := battle.ais.filter(func(a: CommanderAI) -> bool: return a is AllyAI and a.side == 0)
+	if friends.is_empty():
+		battle.hud.log_line("There is no other general here to ask", Color(1, 0.8, 0.5))
+		return
+	var foe := looked_foe(false)
+	var at: Vector2 = believed(foe).at if foe else (selected[0].anchor if not selected.is_empty() else look_at_ground)
+	friends.sort_custom(func(a: AllyAI, b: AllyAI) -> bool: return a.where().distance_to(at) < b.where().distance_to(at))
+	(friends[0] as AllyAI).asked(at, foe)
 
 func _open_wheel() -> void:
 	if selected.is_empty(): _pick_looked()
@@ -316,7 +329,7 @@ func pick(num: int, add: bool) -> void:
 	if not add:
 		selected.clear()
 	for u in battle.units:
-		if u.side == 0 and not u.gone and (u.key == num or (num == 0 and u.key <= 5)):
+		if u.yours() and not u.gone and (u.key == num or (num == 0 and u.key <= 5)):
 			if u in selected and add: selected.erase(u)
 			elif not u in selected: selected.append(u)
 
@@ -325,7 +338,7 @@ func _pick_looked() -> void:
 	var bd := 0.2
 	var f := -cam.global_basis.z
 	for u in battle.units:
-		if u.side == 0 and not u.gone:
+		if u.yours() and not u.gone:
 			var a := f.angle_to(Terrain.v3(u.anchor, 1.5) - cam.global_position)
 			if a < bd:
 				bd = a
@@ -514,7 +527,7 @@ func _call_reserves(rider: bool) -> void:
 			continue
 		var best: Unit
 		for r in battle.units:
-			if r.side == 0 and r.is_reserve and r.active() and r.n - int(used.get(r, 0)) > 5:
+			if r.yours() and r.is_reserve and r.active() and r.n - int(used.get(r, 0)) > 5:
 				if best == null or r.anchor.distance_to(t.anchor) < best.anchor.distance_to(t.anchor):
 					best = r
 		if best == null:

@@ -19,6 +19,7 @@ static func title(o: Dictionary) -> String:
 
 var battle: Node
 var side := 0
+var chief: General        # whose flagman starts the chain
 var post := Vector2.ZERO
 var msgs: Array = []      # stage 0: your flagman, 1: post, 2: waiting for units to answer
 var riders: Array = []
@@ -33,6 +34,7 @@ var link_reason := ""     # why your flagman can't reach the post right now
 func setup(b: Node, s: int, at: Vector2) -> void:
 	battle = b
 	side = s
+	if chief == null: chief = b.generals[s]
 	post = at
 	tower = Node3D.new()
 	add_child(tower)
@@ -69,7 +71,7 @@ func post_sees(u: Unit) -> bool:
 
 ## Issue an order. units: who it is for. per_unit: extra data for each unit.
 func send(units: Array, type: String, per_unit := {}, by_rider := false) -> void:
-	var g: General = battle.generals[side]
+	var g: General = chief
 	if not g.up():
 		return
 	var far: Array = []
@@ -81,7 +83,7 @@ func send(units: Array, type: String, per_unit := {}, by_rider := false) -> void
 		if u.anchor.distance_to(g.pos) < Config.VOICE_RANGE + u.half_w:
 			u.receive(o)
 			_ack(u, type)
-			battle.heard(side, u, o, "voice")
+			_heard(u, o, "voice")
 		else:
 			far.append([u, o])
 	if far.is_empty():
@@ -89,7 +91,7 @@ func send(units: Array, type: String, per_unit := {}, by_rider := false) -> void
 	if by_rider:
 		for e in far:
 			if not _ride(e[0], e[1]):
-				battle.say(side, "No more riders to send", null)
+				_say("No more riders to send", null)
 				break
 		return
 	var to := {}
@@ -98,12 +100,12 @@ func send(units: Array, type: String, per_unit := {}, by_rider := false) -> void
 	msgs.append({type = type, name = title(far[0][1]), to = to, stage = 0, t = Config.T_YOUR_FLAG, why = ""})
 
 func _ride(u: Unit, o: Dictionary) -> bool:
-	if riders.size() >= 4 or not battle.generals[side].up():
+	if riders.size() >= 4 or not chief.up():
 		return false
 	var f := Models.figure("aide", side)
 	add_child(f)
 	f.visible = side == 0 or battle.vision.sees_general(0)
-	riders.append({pos = battle.generals[side].pos, u = u, o = o, fig = f})
+	riders.append({pos = chief.pos, u = u, o = o, fig = f})
 	return true
 
 ## An order that no flag can carry goes by horse instead.
@@ -115,7 +117,7 @@ func _unstick(dt: float) -> void:
 				continue
 			e.stuck += dt
 			if e.stuck > Config.RIDER_AFTER and _ride(u, e.o):
-				battle.say(side, "No flag gets through. A rider goes to the %s" % u.uname, null)
+				_say("No flag gets through. A rider goes to the %s" % u.uname, null)
 				m.to.erase(u)
 
 func cancel_all() -> void:
@@ -133,7 +135,7 @@ func _ack(u: Unit, type: String) -> void:
 	u.seen_t = battle.time
 
 func step(dt: float) -> void:
-	var g: General = battle.generals[side]
+	var g: General = chief
 	check_t -= dt
 	var check := check_t <= 0.0
 	if check:
@@ -201,13 +203,13 @@ func step(dt: float) -> void:
 				if e.t <= 0.0:
 					u.receive(e.o)
 					_ack(u, m.type)
-					battle.heard(side, u, e.o, "flag")
+					_heard(u, e.o, "flag")
 					m.to.erase(u)
 	_unstick(dt)
 	msgs = msgs.filter(func(m: Dictionary) -> bool: return not m.to.is_empty())
 	_riders(dt)
 	for u: Unit in battle.units:
-		if u.side == side and u.ack.visible:
+		if u.side == side and u.ack.visible and battle.net_of(u) == self:
 			var t: float = u.get_meta("ack_t") - dt
 			u.set_meta("ack_t", t)
 			if t <= 0.0: u.ack.visible = false
@@ -216,14 +218,14 @@ func step(dt: float) -> void:
 		var d := post_move - post
 		if d.length() < 3.5 * dt:
 			post_move = Vector2.INF
-			battle.say(side, "The signal post is ready", null)
+			_say("The signal post is ready", null)
 		else:
 			post += d.normalized() * 3.5 * dt
 		_place()
 	if post_down > 0.0:
 		post_down -= dt
 		if post_down <= 0.0:
-			battle.say(side, "A new signalman takes over the post", null)
+			_say("A new signalman takes over the post", null)
 			_place()
 	big_flag.position = Terrain.v3(post, 3.0) + Vector3(0, 1.0 if post_down <= 0.0 else 0.1, -0.3 if side == 0 else 0.3)
 	var sway := sin(battle.time * 5.5) * 0.85 if waving and post_down <= 0.0 else 0.12
@@ -242,7 +244,7 @@ func kill_post() -> void:
 		return
 	post_down = 18.0
 	_place()
-	battle.say(side, "The central signalman is dead!", null)
+	_say("The central signalman is dead!", null)
 	if battle.vision.post_seen[side]: battle.say(1 - side, "The enemy signal post is silenced!", null)
 
 func _riders(dt: float) -> void:
@@ -253,11 +255,11 @@ func _riders(dt: float) -> void:
 		var e: Unit = battle.nearest_enemy_of_side(side, r.pos, 45.0, true)   # hidden men shoot too
 		if e and randf() < 0.07 * dt:
 			dead = true
-			battle.say(side, "The rider to the %s was shot down" % u.uname, null)
+			_say("The rider to the %s was shot down" % u.uname, null)
 		if d.length() < 8.0 + u.half_d and not dead:
 			u.receive(r.o)
 			_ack(u, r.o.type)
-			battle.heard(side, u, r.o, "rider")
+			_heard(u, r.o, "rider")
 			dead = true
 		if dead:
 			r.fig.queue_free()
@@ -266,3 +268,10 @@ func _riders(dt: float) -> void:
 		r.pos += d.normalized() * Config.RIDER_SPEED * dt
 		(r.fig as Figure).place(r.pos, d.normalized(), 0.0, 1.0, Config.RIDER_SPEED)
 		((r.fig as Figure).material_override as ShaderMaterial).set_shader_parameter("dts", 0.0)
+
+## You only hear about your own flags. The other generals look after theirs.
+func _say(text: String, _u: Unit) -> void:
+	if chief == battle.generals[side]: battle.say(side, text, null)
+
+func _heard(u: Unit, o: Dictionary, how: String) -> void:
+	if chief == battle.generals[side]: battle.heard(side, u, o, how)

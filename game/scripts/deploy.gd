@@ -32,10 +32,11 @@ func open() -> void:
 	if walls == null:
 		_build_walls()
 		for u in battle.units:
-			if u.side == 0: home[u] = [u.anchor, u.face, u.form]
+			if u.yours(): home[u] = [u.anchor, u.face, u.form]
 		home["general"] = battle.generals[0].pos
 		home["post"] = battle.nets[0].post
 	walls.visible = true
+	centre.x = battle.generals[0].pos.x
 	battle.env.fog_density = 0.00015   # clear view from above
 
 func close() -> void:
@@ -55,6 +56,9 @@ func begin() -> void:
 	player.pitch = -0.22
 	player.start()
 	battle.hud.log_line("The battle begins. From now on your orders travel by flag", GOLD)
+	for i in range(2, battle.generals.size()):
+		var g := battle.generals[i]
+		if g.side == 0: battle.hud.log_line("%s leads his own men on your %s. T asks him for help where you look" % [g.title, "right" if g.pos.x > battle.generals[0].pos.x else "left"], Color(0.7, 1, 0.72))
 
 ## Throw this field away and go on to the next kind of country.
 func another_field() -> void:
@@ -219,7 +223,7 @@ func ground(m: Vector2) -> Vector2:
 
 func unit_at(p: Vector2) -> Unit:
 	for u in battle.units:
-		if u.side == 0 and not u.gone:
+		if u.yours() and not u.gone:
 			var l := p - u.anchor
 			var depth := -l.dot(u.face)
 			var back := u.half_d if u.form == Unit.Form.SQUARE else u.half_d * 2.0
@@ -307,7 +311,7 @@ func _release(_e: InputEventMouseButton) -> void:
 		if r.size.length() > 8.0:
 			for u in battle.units:
 				var p := Terrain.v3(u.anchor, 1.0)
-				if u.side == 0 and not u.gone and not player.cam.is_position_behind(p) and r.has_point(player.cam.unproject_position(p)) and not u in player.selected:
+				if u.yours() and not u.gone and not player.cam.is_position_behind(p) and r.has_point(player.cam.unproject_position(p)) and not u in player.selected:
 					player.selected.append(u)
 	elif held == "units" and mouse_ground.distance_to(from) > 1.0:
 		apply(drag_plan())
@@ -332,7 +336,7 @@ func frame(dt: float) -> void:
 	elif held == "post": move_post(mouse_ground)
 	battle.generals[0].fig.visible = true
 	battle.generals[0].step(0.0)
-	battle.generals[1].step(0.0)
+	for i in range(1, battle.generals.size()): battle.generals[i].step(0.0)
 	_draw()
 
 func _draw() -> void:

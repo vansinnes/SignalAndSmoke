@@ -23,8 +23,8 @@ var army := 0                  # chosen army
 var fleet := 0                 # or fleet
 var prov := -1                 # or province
 var hover := -1
-var moving := 0.0              # seconds left of the pieces' walk after a day has passed
-var skipping := 0              # days still to pass by themselves
+var moving := 0.0              # seconds left of the pieces' walk after a week has passed
+var skipping := 0              # weeks still to pass by themselves
 var plan := {}                 # route under the mouse for the chosen army
 var plan_t := 0.0
 var plan_at := Vector2.INF
@@ -51,7 +51,7 @@ func begin() -> void:
 	look_want = home
 	look = home
 	far_want = 11.0
-	for f: Array in Realm.S.log.slice(-1): if f[3] != Vector2.INF and Realm.S.day > 0: look_want = f[3]
+	for f: Array in Realm.S.log.slice(-1): if f[3] != Vector2.INF and Realm.S.week > 0: look_want = f[3]
 	Realm.refresh(Realm.S.me)
 	recolour()
 	restock(true)
@@ -222,16 +222,16 @@ func _process(dt: float) -> void:
 	if Realm.S.is_empty(): return
 	if moving > 0.0:
 		moving -= dt
-		if moving <= 0.0: _day_done()
+		if moving <= 0.0: _week_done()
 	var s := size_now()
 	for k: String in pieces:
 		var d: Dictionary = (Realm.S.armies if k[0] == "a" else Realm.S.fleets).get(int(k.substr(1)), {})
 		if d.is_empty(): continue
 		var go: Vector2 = d.pos - show_at[k]
-		show_at[k] += go * minf(1.0, dt * 7.0)
+		show_at[k] += go * minf(1.0, dt * 5.0)
 		var n: Node3D = pieces[k]
 		n.position = spot(show_at[k] + _aside(k, d), 0.02)
-		var mine: bool = (k[0] == "a" and d.id == army) or (k[0] == "f" and d.id == fleet)
+		var mine: bool = (k[0] == "a" and (d.id == army or (army != 0 and Realm.S.armies.has(army) and Realm.group(Realm.S.armies[army]).any(func(b: Dictionary) -> bool: return b.id == d.id)))) or (k[0] == "f" and d.id == fleet)
 		n.scale = Vector3.ONE * s * (1.12 if mine else 1.0) * (1.0 if k[0] == "a" else 0.78)
 		if mine: n.position.y += 0.10 * s * (1.0 + sin(clock * 4.0)) * 0.5
 		if k[0] == "f" and go.length() > 1.0: n.rotation.y = -go.angle()
@@ -308,7 +308,8 @@ func _hover(dt: float) -> void:
 
 func chosen_army() -> Dictionary:
 	var a: Dictionary = Realm.S.armies.get(army, {})
-	return a if not a.is_empty() and a.nat == Realm.S.me else {}
+	if a.is_empty() or a.nat != Realm.S.me: return {}
+	return Realm.group(a)[0]
 
 ## Close to a city means the city itself.
 func _snap(p: Vector2) -> Vector2:
@@ -405,14 +406,14 @@ func _send(m: Vector2) -> void:
 		else: p = _snap(p)
 		var why := Realm.order(a, p)
 		if why != "": desk.toast(why)
-		else: desk.toast("%s: about %d days" % [a.leader, ceili(Realm.route(a, p).get("days", 1.0))] if a.ship == 0 else "%s sets sail" % a.leader)
+		else: desk.toast("%s: about %s" % [a.leader, Realm.weeks(maxi(1, ceili(Realm.route(a, p).get("weeks", 1.0))))] if a.ship == 0 else "%s sets sail" % a.leader)
 		desk.fill()
 	elif Realm.S.fleets.has(fleet) and Realm.S.fleets[fleet].nat == Realm.S.me:
 		var f: Dictionary = Realm.S.fleets[fleet]
 		var w := World.sail(f.pos, p)
 		if w.size() > 1:
 			f.path = w
-			desk.toast("The ships need about %d days" % ceili(Realm.length(w) / Realm.DAY_SAIL))
+			desk.toast("The ships need about %s" % Realm.weeks(ceili(Realm.length(w) / Realm.WEEK_SAIL)))
 		desk.fill()
 
 func fly_to(p: Vector2) -> void:
@@ -430,30 +431,34 @@ func select_army(id: int) -> void:
 func can_end() -> bool:
 	return moving <= 0.0 and not Realm.S.is_empty() and Realm.S.fights.is_empty() and Realm.S.mail.is_empty()
 
-func end_day(many := 0) -> void:
+func end_week(many := 0) -> void:
 	if not can_end(): return
 	skipping = many
-	Realm.end_day()
+	Realm.end_week()
 	recolour()
 	restock()
 	plan = {}
-	moving = 0.22 if many > 0 else 0.55
+	moving = 0.45 if many > 0 else 0.8
 	desk.fill()
 
-func _day_done() -> void:
+func _week_done() -> void:
 	moving = 0.0
-	if Realm.S.day % 6 == 0: _traders()
+	if Realm.S.week % 3 == 0: _traders()
 	desk.morning()
 	var stop: bool = not Realm.S.fights.is_empty() or not Realm.S.mail.is_empty() or Realm.news.any(func(n: Array) -> bool: return desk.matters(n))
-	if skipping > 1 and not stop: end_day(skipping - 1)
+	if skipping > 1 and not stop: end_week(skipping - 1)
 	else: skipping = 0
 
 ## Into the field: the battle takes over the screen and comes back here when it is decided.
 func fight(f: Dictionary) -> void:
 	var me: String = Realm.S.me
 	var first := Realm.side_of(f.a) == me
-	var mine := Realm.units_of(f.a if first else f.d)
-	var his := Realm.units_of(f.d if first else f.a)
+	var sides := []
+	for k_: String in (["as", "ds"] if first else ["ds", "as"]):
+		var corps := []
+		for id: int in f[k_]:
+			if Realm.side_of(id) != "" and Realm.units_of(id).size() > 0: corps.append({id = id, who = Realm.S.armies[id].leader if id > 0 else "The garrison", units = Realm.units_of(id)})
+		sides.append(corps)
 	Nations.side = [me, Realm.side_of(f.d if first else f.a)]
 	var k := World.kind_at(f.pos)
 	var i := World.prov_at(f.pos)
@@ -463,7 +468,7 @@ func fight(f: Dictionary) -> void:
 	Terrain.want = {1: "farmland" if near_town or hash(World.at(f.pos)) % 3 > 0 else "plains", 2: "hills" if hash(World.at(f.pos)) % 3 == 0 else "plains", 3: "hills", 4: "hills", 5: "plains"}.get(k, "plains")
 	Terrain.want_seed = absi(hash(World.at(f.pos))) % 900000 + 1
 	Terrain.place = {leafy = {2: 2, 5: -1}.get(k, 0), steep = {4: 1.3}.get(k, 1.0), snow = cold, dry = south}
-	Battle.brief = {fight = f, me = 0 if first else 1, armies = [mine, his], place = "%s near %s%s" % [{1: "Open country", 2: "Woods", 3: "Hills", 4: "Mountains", 5: "The steppe"}.get(k, "Open country"), Realm.near(f.pos), ", in the snow" if cold > 0.0 else ""]}
+	Battle.brief = {fight = f, me = 0 if first else 1, armies = sides, place = "%s near %s%s" % [{1: "Open country", 2: "Woods", 3: "Hills", 4: "Mountains", 5: "The steppe"}.get(k, "Open country"), Realm.near(f.pos), ", in the snow" if cold > 0.0 else ""]}
 	Battle.straight_in = true
 	Realm.save()
 	await get_tree().process_frame

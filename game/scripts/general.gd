@@ -26,6 +26,7 @@ var gallop := false
 var hoof := 0.0
 var saluted := 0
 var kills := 0
+var title := ""           # his name in the campaign
 
 func setup(b: Node, s: int, at: Vector2) -> void:
 	battle = b
@@ -61,7 +62,7 @@ func hurt(d: float) -> void:
 		speed = 0.0
 		fell_at = battle.time
 		for u: Unit in battle.units:
-			if u.side == side and u.active():
+			if u.side == side and u.active() and battle.generals[battle.chief_of(u)] == self:
 				u.morale -= Config.GENERAL_SHOCK
 				u.mind_t = randf_range(2.0, 6.0)
 		battle.sfx.play("cry", Terrain.v3(pos, 2.0), 3.0, 0)
@@ -92,13 +93,13 @@ func step(dt: float) -> void:
 		down_t -= dt
 		if down_t <= 0.0:
 			hp = 100.0
-			pos = battle.nets[side].post + Vector2(8, 0)
+			pos = battle.nets[battle.generals.find(self)].post + Vector2(8, 0)
 			fpos = pos + Vector2(3, 2)
-			battle.say(side, "The second-in-command takes over!", null)
+			if self == battle.generals[side]: battle.say(side, "The second-in-command takes over!", null)
 	if flagman_down > 0.0:
 		flagman_down -= dt
 		if flagman_down <= 0.0:
-			battle.say(side, "A new flagman joins the general", null)
+			if self == battle.generals[side]: battle.say(side, "A new flagman joins the general", null)
 	var top := 0.0
 	if up() and wish != Vector2.ZERO:
 		top = 14.0 if gallop else 7.0

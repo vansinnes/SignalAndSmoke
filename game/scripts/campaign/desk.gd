@@ -67,12 +67,12 @@ func setup(t: MapTable) -> void:
 	corner.grow_horizontal = GROW_DIRECTION_BEGIN
 	corner.grow_vertical = GROW_DIRECTION_BEGIN
 	add_child(corner)
-	skip = _button("Until there is news", func() -> void: table.end_day(12), 18)
-	skip.tooltip_text = "Lets up to 12 days pass, but stops when something happens. (N)"
+	skip = _button("Until there is news", func() -> void: table.end_week(8), 18)
+	skip.tooltip_text = "Lets up to 8 weeks pass, but stops when something happens. (N)"
 	corner.add_child(skip)
-	go = _button("End the day", func() -> void: table.end_day(), 28, true)
+	go = _button("End the week", func() -> void: table.end_week(), 28, true)
 	go.custom_minimum_size = Vector2(240, 60)
-	go.tooltip_text = "Everyone moves, works and trades for one day. (Space)"
+	go.tooltip_text = "Everyone moves, works and trades for one week. (Space)"
 	corner.add_child(go)
 	shade = ColorRect.new()
 	shade.color = Color(0.02, 0.015, 0.01, 0.55)
@@ -279,17 +279,17 @@ func fill() -> void:
 	var N: Dictionary = Realm.S.nat[me]
 	var L: Dictionary = N.last
 	bar.add_child(_flag(me, 60))
-	bar.add_child(_bar_item(Realm.title(me), Realm.date(), "Day %d of your rule" % (Realm.S.day + 1)))
+	bar.add_child(_bar_item(Realm.title(me), Realm.date(), "Week %d of your rule" % (Realm.S.week + 1)))
 	bar.add_child(_gap())
 	var net: float = L.tax + L.customs + L.sales - L.army - L.works
-	bar.add_child(_bar_item("Money  %d" % roundi(N.money), _signed(net) + " a day", "Taxes %d, customs %d, goods sold %d\nArmies and ships -%d, upkeep of works -%d" % [L.tax, L.customs, L.sales, L.army, L.works], net < 0))
+	bar.add_child(_bar_item("Money  %d" % roundi(N.money), _signed(net) + " a week", "Taxes %d, customs %d, goods sold %d\nArmies and ships -%d, upkeep of works -%d" % [L.tax, L.customs, L.sales, L.army, L.works], net < 0))
 	for g: String in Realm.GOODS:
 		var d: float = L.goods[g] + L.moved.get(g, 0.0)
-		bar.add_child(_bar_item("%s  %d" % [Realm.GOOD_NAMES[g], N.stock[g]], _signed(d) + " a day", {food = "Eaten by the people and the armies", lumber = "For buildings, guns and ships", iron = "For weapons and machines", coal = "Burnt by the iron works and the gun foundries", textiles = "For uniforms and sails, and good to sell"}[g], d < 0))
+		bar.add_child(_bar_item("%s  %d" % [Realm.GOOD_NAMES[g], N.stock[g]], _signed(d) + " a week", {food = "Eaten by the people and the armies", lumber = "For buildings, guns and ships", iron = "For weapons and machines", coal = "Burnt by the iron works and the gun foundries", textiles = "For uniforms and sails, and good to sell"}[g], d < 0))
 	var h := Realm.content(me)
 	bar.add_child(_bar_item("People  %d%%" % roundi(h), Realm.feeling(h), "How content your people are, on average. Below 28% there are riots.", h < 45))
 	bar.add_child(_gap())
-	for q: Array in [["Treasury", "treasury", "Taxes, income and trade in goods (T)"], ["Foreign courts", "courts", "Alliances, trade treaties, war and peace (C)"]]:
+	for q: Array in [["Generals", "generals", "Your generals, and officers who want an army (G)"], ["Treasury", "treasury", "Taxes, income and trade in goods (T)"], ["Foreign courts", "courts", "Alliances, trade treaties, war and peace (C)"]]:
 		var b := _button(q[0], func() -> void: open_page(q[1]), 20)
 		b.tooltip_text = q[2]
 		b.size_flags_vertical = SIZE_SHRINK_CENTER
@@ -317,10 +317,11 @@ func key(k: int) -> void:
 			fill()
 		else: _menu()
 	elif modal.visible: return
-	elif k == KEY_SPACE or k == KEY_ENTER: table.end_day()
-	elif k == KEY_N: table.end_day(12)
+	elif k == KEY_SPACE or k == KEY_ENTER: table.end_week()
+	elif k == KEY_N: table.end_week(8)
 	elif k == KEY_T: open_page("treasury")
 	elif k == KEY_C: open_page("courts")
+	elif k == KEY_G: open_page("generals")
 	elif k == KEY_TAB:
 		# from one of your armies to the next
 		var mine: Array = Realm.S.armies.values().filter(func(a: Dictionary) -> bool: return a.nat == Realm.S.me)
@@ -353,6 +354,10 @@ func _army_sheet(a: Dictionary) -> Control:
 	r.add_child(_label("%s army" % Realm.PEOPLE[a.nat], 18, FADED, italic))
 	t.add_child(r)
 	t.add_child(_label("%d men, %d units" % [Realm.men(a.units), a.units.size()], 19))
+	var how := _label(Realm.MANNERS[a.manner][0], 18, RED, italic)
+	how.tooltip_text = Realm.MANNERS[a.manner][1]
+	how.mouse_filter = MOUSE_FILTER_STOP
+	t.add_child(how)
 	if a.won > 0: t.add_child(_label("Battles won: %d" % a.won, 18, GREEN))
 	var i := World.prov_at(a.pos)
 	var where := "At sea" if a.ship != 0 else ("In %s" % World.prov[i].city if i >= 0 and World.city(i).distance_to(a.pos) < 10.0 else "Near %s" % Realm.near(a.pos))
@@ -362,6 +367,13 @@ func _army_sheet(a: Dictionary) -> Control:
 	if mine:
 		if a.path.size() > 0: v.add_child(_label("On the march" if a.ship == 0 else "Under sail", 18, FADED, italic))
 		elif not a.has("told"): v.add_child(_text("Right-click on the map to march. Across water they need transport ships in a port.", 17, FADED, 350))
+	var team := Realm.group(a).filter(func(b: Dictionary) -> bool: return b.id != a.id)
+	if team.size() > 0:
+		var line := _row(6)
+		line.add_child(_label("Marches with", 18, GREEN, italic))
+		for b: Dictionary in team: line.add_child(_button(b.leader, func() -> void: table.select_army(b.id), 17))
+		v.add_child(line)
+		v.add_child(_label("Together %d men" % Realm.men(Realm.team(a)), 17, FADED))
 	v.add_child(_rule("Units"))
 	for u: Dictionary in a.units:
 		var line := _row(6)
@@ -416,12 +428,25 @@ func _army_sheet(a: Dictionary) -> Control:
 			if a.units.is_empty(): Realm.disband(a)
 			table.restock()
 			fill()))
+	if team.size() > 0 and a.ship == 0: act.add_child(_button("Go separate ways", func() -> void:
+		Realm.part(a)
+		fill()))
 	for b: Dictionary in Realm.S.armies.values():
-		if b.id != a.id and b.nat == a.nat and b.ship == 0 and a.ship == 0 and b.pos.distance_to(a.pos) < 18.0 and a.units.size() < Realm.STACK:
-			act.add_child(_button("Join with %s" % b.leader, func() -> void:
+		if b.id == a.id or b.nat != a.nat or b.ship != 0 or a.ship != 0 or b.pos.distance_to(a.pos) > 45.0: continue
+		if not b in team and Realm.group(a).size() + Realm.group(b).size() <= Realm.TOGETHER:
+			var q := _button("March together with %s" % b.leader, func() -> void:
+				toast(Realm.join_up(Realm.group(a)[0], Realm.group(b)[0]))
+				table.restock()
+				fill())
+			q.tooltip_text = "Two generals, one big army. They march and fight together, each leading his own men"
+			act.add_child(q)
+		if b.pos.distance_to(a.pos) < 18.0 and a.units.size() + b.units.size() <= Realm.STACK:
+			var m := _button("Take over %s's units" % b.leader, func() -> void:
 				Realm.merge(a, b)
 				table.restock()
-				fill()))
+				fill())
+			m.tooltip_text = "%s then waits for a new army" % b.leader
+			act.add_child(m)
 	v.add_child(act)
 	return v
 
@@ -429,6 +454,9 @@ func _detach(a: Dictionary) -> void:
 	var out: Array = a.units.filter(func(u: Dictionary) -> bool: return marked.has(u.name))
 	if out.is_empty() or out.size() == a.units.size():
 		toast("Mark some of the units first, but not all")
+		return
+	if Realm.S.nat[Realm.S.me].staff.is_empty():
+		toast("You have no general to spare. Hire one on the Generals page")
 		return
 	for u: Dictionary in out: a.units.erase(u)
 	marked.clear()
@@ -477,7 +505,7 @@ func _province_sheet(i: int) -> Control:
 	mood.tooltip_text = "\n".join(Realm.mood(i).map(func(m: Array) -> String: return "%s  %s" % [_signed(m[0]), m[1]])) + "\nHeading for %d%%" % roundi(goal)
 	mood.mouse_filter = MOUSE_FILTER_STOP
 	v.add_child(mood)
-	if p.quiet > 0: v.add_child(_label("Riots! Work starts again in %d days" % p.quiet, 18, RED))
+	if p.quiet > 0: v.add_child(_label("Riots! Work starts again in %s" % Realm.weeks(p.quiet), 18, RED))
 	if not p.siege.is_empty(): v.add_child(_label("The enemy is in the streets", 18, RED))
 	v.add_child(_rule("Work"))
 	for k: String in Realm.BUILD:
@@ -490,14 +518,14 @@ func _province_sheet(i: int) -> Control:
 		line.add_child(a)
 		if B.good != "": line.add_child(_label("%s %s" % [_signed(Realm.yields(i, k)), B.good], 16, FADED))
 		line.add_child(_gap())
-		line.tooltip_text = B.text + "\nEach level employs %d thousand people%s" % [B.work, " and gives %.1f %s a day" % [Realm.yields(i, k, 1), B.good] if B.good != "" else ""]
+		line.tooltip_text = B.text + "\nEach level employs %d thousand people%s" % [B.work, " and gives %.1f %s a week" % [Realm.yields(i, k, 1), B.good] if B.good != "" else ""]
 		line.mouse_filter = MOUSE_FILTER_STOP
 		if mine and p.b[k] + p.works.filter(func(w: Dictionary) -> bool: return w.what == k).size() < most:
 			var b := _button("Build", func() -> void:
 				var no := Realm.start_work(i, k)
 				if no != "": toast(no)
 				fill(), 17)
-			b.tooltip_text = "%s\n%s\n%d days" % [B.text, _cost(k), B.days]
+			b.tooltip_text = "%s\n%s\n%s" % [B.text, _cost(k), Realm.weeks(B.weeks)]
 			b.disabled = Realm.can_pay(p.owner, k) != ""
 			line.add_child(b)
 		v.add_child(line)
@@ -515,7 +543,7 @@ func _province_sheet(i: int) -> Control:
 				var no := Realm.train(i, k)
 				if no != "": toast(no)
 				fill(), 17)
-			b.tooltip_text = "%s%s\n%d days, then %.1f money a day" % ["" if k == "ship" else "%d men. " % Realm.TROOP[k].men, _cost(k), Realm.price(k).days, Realm.price(k).keep] + ("\nCarries two units, has no guns" if k == "ship" else "")
+			b.tooltip_text = "%s%s\n%s, then %.1f money a week" % ["" if k == "ship" else "%d men. " % Realm.TROOP[k].men, _cost(k), Realm.weeks(Realm.price(k).weeks), Realm.price(k).keep] + ("\nCarries two units, has no guns" if k == "ship" else "")
 			b.disabled = Realm.can_pay(p.owner, k) != ""
 			f.add_child(b)
 		v.add_child(f)
@@ -524,21 +552,30 @@ func _province_sheet(i: int) -> Control:
 		v.add_child(_rule("Garrison"))
 		v.add_child(_text(", ".join(p.garrison.map(func(u: Dictionary) -> String: return "%s (%d)" % [u.name, u.n])), 17, INK, 350))
 		if mine:
-			var b := _button("Raise an army from the garrison", func() -> void:
-				var a := Realm.raise(Realm.S.me, World.city(i), p.garrison.duplicate())
-				p.garrison.clear()
-				table.restock()
-				table.select_army(a.id))
+			var staff: Array = Realm.S.nat[Realm.S.me].staff
+			v.add_child(_label("Raise an army under", 17, FADED, italic) if staff.size() > 0 else _text("You need a general who is free to lead them. Hire one on the Generals page.", 17, FADED, 350))
+			var b := HFlowContainer.new()
+			b.add_theme_constant_override("h_separation", 5)
+			b.custom_minimum_size.x = 350
+			for who: Dictionary in staff:
+				var q := _button(who.leader, func() -> void:
+					var a := Realm.raise(Realm.S.me, World.city(i), p.garrison.duplicate(), who)
+					p.garrison.clear()
+					table.restock()
+					table.select_army(a.id))
+				q.tooltip_text = Realm.MANNERS[who.manner][1]
+				b.add_child(q)
 			v.add_child(b)
 	return v
 
 func _queue(v: Control, i: int, list: String, mine: bool) -> void:
 	var l: Array = Realm.S.prov[i][list]
+	var p_: Dictionary = Realm.S.prov[i]
 	for k in l.size():
 		var w: Dictionary = l[k]
 		var line := _row(6)
 		var nm: String = "Transport ship" if w.what == "ship" else (Realm.BUILD[w.what].name if list == "works" else Realm.TROOP[w.what].name)
-		line.add_child(_label("%s: %s" % [nm, "%d days left" % w.left if k == 0 or list == "works" else "waiting"], 17, GREEN, italic))
+		line.add_child(_label("%s: %s" % [nm, Realm.weeks(w.left) + " left" if list == "works" or w.left < w.of or k < (p_.b.port if w.what == "ship" else p_.b.barracks) else "waiting"], 17, GREEN, italic))
 		line.add_child(_gap())
 		if mine:
 			var b := _button("Cancel", func() -> void:
@@ -556,8 +593,15 @@ func _thousands(x: float) -> String:
 func _fill_book() -> void:
 	_wipe(book)
 	book.visible = page != ""
-	if page == "treasury": book.add_child(_treasury())
-	elif page == "courts": book.add_child(_courts())
+	if page != "":
+		var c := _treasury() if page == "treasury" else (_courts() if page == "courts" else _generals())
+		# long pages scroll, so that they never cover the buttons in the corner
+		var s := ScrollContainer.new()
+		s.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		s.add_child(c)
+		book.add_child(s)
+		var h := c.get_combined_minimum_size().y
+		s.custom_minimum_size = Vector2(606, minf(h, size.y - 240.0))
 	book.reset_size()
 
 func _money_line(g: GridContainer, a: String, b: float, strong := false) -> void:
@@ -593,7 +637,7 @@ func _treasury() -> Control:
 			pay += Realm.taxes(i, N.tax)
 			goal += Realm.mood_goal(i) * Realm.S.prov[i].people
 			w += Realm.S.prov[i].people
-		what.text = "%d%%   gives %d a day" % [roundi(N.tax * 100), pay * Realm.grip(me)]
+		what.text = "%d%%   gives %d a week" % [roundi(N.tax * 100), pay * Realm.grip(me)]
 		var h := goal / maxf(w, 1.0)
 		effect.text = "The people are %s now (%d%%). With this tax they will become %s (%d%%)." % [Realm.feeling(Realm.content(me)).to_lower(), Realm.content(me), Realm.feeling(h).to_lower(), h]
 		effect.add_theme_color_override("font_color", RED if h < 45 else FADED)
@@ -614,7 +658,7 @@ func _treasury() -> Control:
 	_money_line(g, "Goods sold and bought", L.sales)
 	_money_line(g, "Armies and ships", -L.army)
 	_money_line(g, "Upkeep of works", -L.works)
-	_money_line(g, "Each day", L.tax + L.customs + L.sales - L.army - L.works, true)
+	_money_line(g, "Each week", L.tax + L.customs + L.sales - L.army - L.works, true)
 	two.add_child(g)
 	var pr := _col(3)
 	pr.add_child(_label("Trade treaties", 20, RED, caps))
@@ -648,6 +692,51 @@ func _treasury() -> Control:
 		t.add_child(b)
 	v.add_child(t)
 	return v
+
+func _generals() -> Control:
+	var me: String = Realm.S.me
+	var N: Dictionary = Realm.S.nat[me]
+	var v := _col(8)
+	v.add_child(_label("Generals", 30, INK, caps))
+	v.add_child(_text("Each army needs a general. He wants %d money a week. Armies in the same place can march together, three at the most, and fight side by side." % Realm.PAY, 17, FADED, 600))
+	v.add_child(_rule("In the field"))
+	var g := GridContainer.new()
+	g.columns = 3
+	g.add_theme_constant_override("h_separation", 12)
+	g.add_theme_constant_override("v_separation", 8)
+	for a: Dictionary in Realm.S.armies.values():
+		if a.nat == me: g.add_child(_officer(a, "%d men, %s" % [Realm.men(a.units), "at sea" if a.ship != 0 else "near " + Realm.near(a.pos)], "Show", func() -> void: table.select_army(a.id)))
+	v.add_child(g)
+	if N.staff.size() > 0:
+		v.add_child(_rule("Waiting for an army"))
+		var s := GridContainer.new()
+		s.columns = 3
+		s.add_theme_constant_override("h_separation", 12)
+		for q: Dictionary in N.staff: s.add_child(_officer(q, Realm.MANNERS[q.manner][1], "", Callable()))
+		v.add_child(s)
+		v.add_child(_text("Give him units: choose a province with a garrison, or detach units from an army.", 16, FADED, 600))
+	v.add_child(_rule("Officers who want an army"))
+	var h := GridContainer.new()
+	h.columns = 3
+	h.add_theme_constant_override("h_separation", 12)
+	for k in N.market.size(): h.add_child(_officer(N.market[k], Realm.MANNERS[N.market[k].manner][1], "Hire for %d" % Realm.HIRE, func() -> void:
+		var no := Realm.hire(k)
+		if no != "": toast(no)
+		fill()))
+	v.add_child(h)
+	if N.market.is_empty(): v.add_child(_label("New names come every fourth week.", 17, FADED))
+	return v
+
+func _officer(q: Dictionary, about: String, button: String, f: Callable) -> Control:
+	var r := _row(8)
+	r.add_child(_face(Realm.S.me, q.face, 92))
+	var c := _col(0)
+	c.add_child(_label(q.leader, 19, INK, caps))
+	c.add_child(_label(Realm.MANNERS[q.manner][0], 16, RED, italic))
+	c.add_child(_text(about, 14, FADED, 118))
+	if button != "": c.add_child(_button(button, f, 16))
+	r.add_child(c)
+	return r
 
 func _courts() -> Control:
 	var me: String = Realm.S.me
@@ -705,7 +794,7 @@ func _courts() -> Control:
 			if w[0] > 14.0: c.add_child(_offer("Demand %d money for peace" % ask, "%s %s." % [Realm.title(o), w3[1]], func() -> void: _ask(o, "peace", -ask)))
 		else:
 			if not t.trade: c.add_child(_offer("Propose a trade treaty", "Customs for both, and goods can be bought and sold. %s %s." % [Realm.title(o), Realm.would(o, me, "trade")[1]], func() -> void: _ask(o, "trade")))
-			else: c.add_child(_offer("End the trade treaty", "Worth %.1f a day to you." % Realm.customs(me, o), func() -> void:
+			else: c.add_child(_offer("End the trade treaty", "Worth %.1f a week to you." % Realm.customs(me, o), func() -> void:
 				Realm.break_off(me, o, "trade")
 				table._traders()
 				fill()))
@@ -724,11 +813,11 @@ func _courts() -> Control:
 						t.rel = minf(100.0, t.rel + clampf(gift / maxf(N.last.get("tax", 60.0), 30.0) * 6.0, 3.0, 14.0))
 					fill()))
 			if not t.ally:
-				var left_: int = int(t.truce) - Realm.S.day
+				var left_: int = int(t.truce) - Realm.S.week
 				var b := _button("Declare war", func() -> void: _confirm_war(o), 19)
 				b.add_theme_color_override("font_color", RED)
 				b.disabled = left_ > 0
-				b.tooltip_text = "The peace treaty holds for %d more days" % left_ if left_ > 0 else "Their allies will come to their aid"
+				b.tooltip_text = "The peace treaty holds for %s more" % Realm.weeks(left_) if left_ > 0 else "Their allies will come to their aid"
 				c.add_child(b)
 	two.add_child(c)
 	v.add_child(two)
@@ -818,7 +907,7 @@ func _letter(m: Dictionary) -> void:
 			if m.kind == "peace" and not Realm.at_war(me, o) or m.kind != "peace" and (Realm.at_war(me, o) or Realm.pact(me, o)[m.kind]):
 				_next_matter()
 				return
-			var s: String = {peace = "%s has had enough of this war and offers peace. Both sides keep the land they hold.", trade = "%s proposes a trade treaty. It is worth about " + "%.1f" % Realm.customs(me, o) + " money a day, and goods can be bought and sold between you.", ally = "%s proposes an alliance. You let each other's armies through, and stand together when one is attacked."}[m.kind] % Realm.RULER[o]
+			var s: String = {peace = "%s has had enough of this war and offers peace. Both sides keep the land they hold.", trade = "%s proposes a trade treaty. It is worth about " + "%.1f" % Realm.customs(me, o) + " money a week, and goods can be bought and sold between you.", ally = "%s proposes an alliance. You let each other's armies through, and stand together when one is attacked."}[m.kind] % Realm.RULER[o]
 			_ask_box("A letter from %s" % Realm.title(o), s, o, 0, [["Accept", func() -> void:
 				if m.kind == "peace": Realm.make_peace(o, me)
 				else: Realm.agree(o, me, m.kind)
@@ -859,26 +948,32 @@ func _battle(f: Dictionary) -> void:
 	v.add_child(sub)
 	var row := _row(20)
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	for id: int in ([f.a, f.d] if first else [f.d, f.a]):
-		var n := Realm.side_of(id)
-		var c := _col(3)
-		c.custom_minimum_size.x = 390
-		var h := _row(12)
-		var face: int = Realm.S.armies[id].face if id > 0 else 0
-		h.add_child(_face(n, face, 190))
-		var tx := _col(2)
-		tx.add_child(_label(Realm.S.armies[id].leader if id > 0 else "The garrison", 25, INK, caps))
-		var fl := _row(6)
-		fl.add_child(_flag(n, 34))
-		fl.add_child(_label(Realm.title(n), 19, FADED))
-		tx.add_child(fl)
-		var us := Realm.units_of(id)
-		tx.add_child(_label("%d men" % Realm.men(us), 24))
-		var count := {}
-		for u: Dictionary in us: count[u.look] = count.get(u.look, 0) + 1
-		for q: String in count: tx.add_child(_label("%d × %s" % [count[q], Realm.TROOP[q].name], 17, FADED))
-		h.add_child(tx)
-		c.add_child(h)
+	for k_: String in (["as", "ds"] if first else ["ds", "as"]):
+		var c := _col(8)
+		c.custom_minimum_size.x = 410
+		var all := 0
+		for id: int in f[k_]: if Realm.side_of(id) != "": all += Realm.men(Realm.units_of(id))
+		var n0 := Realm.side_of(f[k_][0])
+		var top := _row(8)
+		top.add_child(_flag(n0, 40))
+		top.add_child(_label("%s, %d men" % [Realm.title(n0), all], 24, INK, caps))
+		c.add_child(top)
+		for id: int in f[k_]:
+			var n := Realm.side_of(id)
+			if n == "": continue
+			var h := _row(12)
+			h.add_child(_face(n, Realm.S.armies[id].face if id > 0 else 0, 178 if f[k_].size() == 1 else 104))
+			var tx := _col(1)
+			tx.add_child(_label(Realm.S.armies[id].leader if id > 0 else "The garrison", 22, INK, caps))
+			var role := ("You lead these men" if id == f[k_][0] else "He leads his own men beside you") if k_ == ("as" if first else "ds") else ""
+			if role != "" and f[k_].size() > 1: tx.add_child(_label(role, 16, GREEN, italic))
+			var us := Realm.units_of(id)
+			var count := {}
+			for u: Dictionary in us: count[u.look] = count.get(u.look, 0) + 1
+			var list := count.keys().map(func(q: String) -> String: return "%d × %s" % [count[q], Realm.TROOP[q].name])
+			tx.add_child(_text("%d men: " % Realm.men(us) + ", ".join(list), 16, FADED, 280 if f[k_].size() > 1 else 240))
+			h.add_child(tx)
+			c.add_child(h)
 		row.add_child(c)
 	v.add_child(row)
 	var odds := Realm.odds(f)
@@ -940,6 +1035,7 @@ func _show_news(l: Array) -> void:
 
 func _process(dt: float) -> void:
 	note_t -= dt
+	news_box.offset_left = 420.0 if left.visible else 16.0
 	for b in news_box.get_children():
 		var t: float = b.get_meta("t") - dt
 		b.set_meta("t", t)
@@ -983,7 +1079,7 @@ func _draw() -> void:
 			var sign := ""
 			var col := GOLD
 			if not q.siege.is_empty() and Realm.sees(Realm.S.me, World.city(i)):
-				sign = "falling: %d days" % maxi(0, Realm.TAKES - int(q.siege.days))
+				sign = "falls next week"
 				col = Color(1, 0.5, 0.4)
 			elif mine and q.quiet > 0:
 				sign = "riots"
@@ -991,7 +1087,7 @@ func _draw() -> void:
 			elif mine and q.garrison.size() > 0: sign = "%d in garrison" % q.garrison.size()
 			if sign != "": _out(table.cam.unproject_position(table.spot(World.city(i))) + Vector2(0, 30), sign, 15, col)
 	var m := get_local_mouse_position()
-	if table.plan.has("days") and table.plan.days > 0.4 and not over_ui(): _out(m + Vector2(0, -16), "%d days%s" % [ceili(table.plan.days), ", by sea" if table.plan.fleet != 0 else ""], 19, Color(1, 0.95, 0.8))
+	if table.plan.has("weeks") and table.plan.weeks > 0.03 and not over_ui(): _out(m + Vector2(0, -16), "%s%s" % [Realm.weeks(ceili(table.plan.weeks)), ", by sea" if table.plan.fleet != 0 else ""], 19, Color(1, 0.95, 0.8))
 	elif table.plan.has("why") and not over_ui() and table.far < 30.0: _out(m + Vector2(0, -16), table.plan.why, 16, Color(1, 0.7, 0.6, 0.9), roman, 560.0)
 	if note_t > 0.0: _out(Vector2(size.x * 0.5, 106), note, 24, Color(1, 0.92, 0.7, clampf(note_t, 0.0, 1.0)), roman, 900.0)
 
@@ -1050,9 +1146,10 @@ func choose_nation() -> void:
 func _welcome() -> void:
 	var v := _col(8)
 	v.add_child(_label("Before you begin", 32, INK, caps))
-	for q: Array in [["Look around", "W A S D or hold the middle button. The wheel zooms in and out."], ["March", "Click one of your generals, then right-click where he should go. He takes undefended enemy cities in %d days." % Realm.TAKES],
+	for q: Array in [["Look around", "W A S D or hold the middle button. The wheel zooms in and out."], ["March", "Click one of your generals, then right-click where he should go. An undefended enemy city falls the week after he gets there."],
 			["Cross the water", "Build transport ships in a port. An army in reach boards them by itself when you send it overseas."], ["Build", "Click a province of yours to build farms, mills, mines and barracks, and to recruit."],
-			["Rule", "Treasury: set the taxes and tell the merchants what to buy and sell. Foreign courts: treaties, alliances, war and peace."], ["End the day", "Space. One turn is one day. N lets the days pass until there is news. Tab goes to your next army."]]:
+			["Generals", "Hire more of them on the Generals page. Up to three can march and fight together. In battle you lead your own army, and the others fight beside you."],
+			["Rule", "Treasury: set the taxes and tell the merchants what to buy and sell. Foreign courts: treaties, alliances, war and peace."], ["End the week", "Space. One turn is one week. N lets the weeks pass until there is news. G shows your generals. Tab goes to your next army."]]:
 		var r := _row(12)
 		var a := _label(q[0], 20, RED, caps)
 		a.custom_minimum_size.x = 170
@@ -1066,7 +1163,7 @@ func _menu() -> void:
 	var v := _col(10)
 	v.custom_minimum_size.x = 320
 	v.add_child(_label("The campaign", 30, INK, caps))
-	v.add_child(_text("The game is saved every day.", 18, FADED, 320))
+	v.add_child(_text("The game is saved every week.", 18, FADED, 320))
 	v.add_child(_button("Back to the map", _next_matter, 22, true))
 	v.add_child(_button("How to play", _welcome, 20))
 	v.add_child(_button("Save and go to the main menu", func() -> void:

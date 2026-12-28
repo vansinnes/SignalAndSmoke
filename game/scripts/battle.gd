@@ -11,7 +11,8 @@ var frozen := false        # thinking pause: look around, give orders, nothing m
 var choosing := false      # order wheel open: time crawls
 var slow := false          # half speed
 var env: Environment
-## A battle of the campaign: {fight, me (0 attacker, 1 defender), armies [mine, his], ground}. Empty for a single battle.
+## A battle of the campaign: {fight, me (0 attacker, 1 defender), armies [mine, his], ground}. An army is a list of
+## corps, one for each general: {id, who, face, units}. The first of mine is the one you lead. Empty for a single battle.
 static var brief := {}
 var over := false
 var winner := -1
@@ -54,18 +55,24 @@ func _ready() -> void:
 	add_child(sfx)
 	sfx.setup()
 	for s in 2:
-		var z := 1.0 if s == 0 else -1.0
-		var g := General.new()
-		add_child(g)
-		g.setup(self, s, Vector2(0, 165 * z))
-		generals.append(g)
-		var net := SignalNet.new()
-		add_child(net)
-		net.setup(self, s, Vector2(8, 172 * z))
-		nets.append(net)
-		_army(s, z)
+		_headquarters(s, _wing(s, 0))
+	for s in 2:
+		if not brief.is_empty():
+			for c in range(1, brief.armies[s].size()): _headquarters(s, _wing(s, c))
+		_army(s, 1.0 if s == 0 else -1.0)
 	ais.append(CommanderAI.new())
 	ais[0].battle = self
+	# the generals who came along lead their own men, on both sides
+	var i := 2
+	for s in 2:
+		for c in range(1, 1 if brief.is_empty() else brief.armies[s].size()):
+			var a := AllyAI.new()
+			a.battle = self
+			a.side = s
+			a.corps = c
+			a.me = i
+			ais.append(a)
+			i += 1
 	grass = Grass.new()
 	add_child(grass)
 	grass.setup()
@@ -85,11 +92,51 @@ func _ready() -> void:
 		player.start()
 	player._process(0.0)   # put the camera in place before the first picture is drawn
 
+## A general with his flagman and his signal post, behind the middle of his men.
+func _headquarters(s: int, x: float) -> void:
+	var z := 1.0 if s == 0 else -1.0
+	var g := General.new()
+	add_child(g)
+	g.setup(self, s, Vector2(x, 165 * z))
+	generals.append(g)
+	var net := SignalNet.new()
+	net.chief = g
+	add_child(net)
+	net.setup(self, s, Vector2(x + 8, 172 * z))
+	nets.append(net)
+	if not brief.is_empty():
+		var c := 0
+		for k in range(2, generals.size()): if generals[k].side == s: c += 1
+		g.title = brief.armies[s][c].who
+
+## Where the middle of a corps stands, from left to right. Two share the front, a third takes the other wing.
+func _wing(s: int, c: int) -> float:
+	if brief.is_empty(): return 0.0
+	var n: int = brief.armies[s].size()
+	var m := 1.0 if s == 0 else -1.0
+	return (0.0 if n < 2 else ([-112.0, 112.0][c] if n == 2 else [0.0, 208.0, -208.0][c])) * m
+
+## Which general leads this unit: his place in generals and nets.
+func chief_of(u: Unit) -> int:
+	if u.corps == 0: return u.side
+	var c := 0
+	for i in range(2, generals.size()):
+		if generals[i].side == u.side:
+			c += 1
+			if c == u.corps: return i
+	return u.side
+
+func net_of(u: Unit) -> SignalNet:
+	return nets[chief_of(u)]
+
 ## The companies of a campaign army find their places: infantry in line, the rest of it in reserve, horse on the wings.
-func _called_up(s: int, z: float) -> void:
+func _called_up(s: int, z: float, corps: int) -> void:
 	var f := Vector2(0, -z)
 	var m := -f.y
-	var list: Array = brief.armies[s]
+	var x := _wing(s, corps)
+	var many: bool = brief.armies[s].size() > 1
+	var out := signf(x) if x != 0.0 else 1.0     # the open wing
+	var list: Array = brief.armies[s][corps].units
 	var foot := []
 	var horse := []
 	var guns := []
@@ -106,37 +153,39 @@ func _called_up(s: int, z: float) -> void:
 		if list[i].look == "light" and not i in front and front.size() == 5: front[4] = i
 	var back := foot.filter(func(i: int) -> bool: return not i in front)
 	var key := 1
-	for k in front.size(): key = _enlist(s, front[k], Vector2((k - (front.size() - 1) * 0.5) * 42.0 * m, 105 * z), f, key, false)
-	for k in horse.size(): key = _enlist(s, horse[k], Vector2((-150.0 if k % 2 == 0 else 150.0) * m, (125 + 30 * (k / 2)) * z), f, key, false)
-	for k in guns.size(): key = _enlist(s, guns[k], Vector2((-24.0 if k == 0 else (34.0 if k == 1 else (k - 2) * 60.0 - 95.0)) * m, 152 * z), f, key, false)
-	for k in back.size(): key = _enlist(s, back[k], Vector2((k - (back.size() - 1) * 0.5) * 62.0 * m, (185 if k < 5 else 215) * z), f, key, true)
+	for k in front.size(): key = _enlist(s, corps, front[k], Vector2(x + (k - (front.size() - 1) * 0.5) * 42.0 * m, 105 * z), f, key, false)
+	for k in horse.size():
+		var at := Vector2((-150.0 if k % 2 == 0 else 150.0) * m, (125 + 30 * (k / 2)) * z)
+		if many and brief.armies[s].size() == 2: at = Vector2(x + out * 138.0, (118 + 34 * k) * z) if k < 2 else Vector2(x + (k - 3) * 60.0, 225 * z)
+		elif many: at = Vector2(x + (k - (horse.size() - 1) * 0.5) * 60.0, 222 * z)
+		key = _enlist(s, corps, horse[k], at, f, key, false)
+	for k in guns.size(): key = _enlist(s, corps, guns[k], Vector2(x + (-24.0 if k == 0 else (34.0 if k == 1 else (k - 2) * 60.0 - 95.0)) * m, 152 * z), f, key, false)
+	for k in back.size(): key = _enlist(s, corps, back[k], Vector2(x + (k % 5 - (mini(back.size(), 5) - 1) * 0.5) * 48.0 * m, (185 if k < 5 else 204) * z), f, key, true)
 
-func _enlist(s: int, i: int, at: Vector2, f: Vector2, key: int, spare: bool) -> int:
-	var c: Dictionary = brief.armies[s][i]
+func _enlist(s: int, corps: int, i: int, at: Vector2, f: Vector2, key: int, spare: bool) -> int:
+	var c: Dictionary = brief.armies[s][corps].units[i]
 	var q: float = {line = 0.95, light = 1.05, grenadier = 1.2, hussar = 1.05, dragoon = 1.1, gunner = 1.1}[c.look] + 0.05 * c.xp
 	var kind := Unit.Kind.ART if c.look == "gunner" else (Unit.Kind.CAV if c.look in ["hussar", "dragoon"] else Unit.Kind.INF)
 	_unit(s, kind, c.name, at, f, int(c.n), q, mini(key, 9), c.look)
 	units[-1].is_reserve = spare
 	units[-1].roll = i
+	units[-1].corps = corps
 	return key + 1
 
 ## Back to the map table with whoever is left. given_up: you rode off before it was decided.
 func report_back(given_up := false) -> void:
-	var left := []
+	var left := {}
 	for s in 2:
-		var row := []
-		row.resize((brief.armies[s] as Array).size())
-		row.fill(0)
-		for u in units:
-			if u.side == s and u.roll >= 0: row[u.roll] = roundi(u.n * (0.3 if u.finished else 1.0))
-		left.append(row)
+		for c in brief.armies[s].size():
+			var row := []
+			row.resize((brief.armies[s][c].units as Array).size())
+			row.fill(0)
+			for u in units:
+				if u.side == s and u.corps == c and u.roll >= 0: row[u.roll] = roundi(u.n * (0.3 if u.finished else 1.0) * (0.85 if given_up and s == 0 else 1.0))
+			left[brief.armies[s][c].id] = row
 	var won := winner == 0 and not given_up
-	if given_up:
-		for i in left[0].size(): left[0][i] = roundi(left[0][i] * 0.85)
-	var g: Dictionary = brief.fight
-	var mine_first: bool = brief.me == 0
-	Realm.S.fights.erase(g)
-	Realm.aftermath(g, won == mine_first, left[0] if mine_first else left[1], left[1] if mine_first else left[0])
+	Realm.S.fights.erase(brief.fight)
+	Realm.aftermath(brief.fight, won == (int(brief.me) == 0), left)
 	Realm.save()
 	brief = {}
 	Engine.time_scale = 1.0
@@ -144,7 +193,7 @@ func report_back(given_up := false) -> void:
 
 func _army(s: int, z: float) -> void:
 	if not brief.is_empty():
-		_called_up(s, z)
+		for c in brief.armies[s].size(): _called_up(s, z, c)
 		return
 	var f := Vector2(0, -z)
 	var m := -f.y  # mirror so unit 1 is always on its own left
@@ -299,8 +348,9 @@ func height_edge(a: Vector2, b: Vector2) -> float:
 	return clampf((Terrain.at(a.x, a.y) - Terrain.at(b.x, b.y)) / Config.HIGH_GROUND, -1.0, 1.0)
 
 func general_near(u: Unit) -> bool:
-	var g := generals[u.side]
-	return g.up() and g.pos.distance_to(u.anchor) < Config.GENERAL_RADIUS + u.half_w * 0.4
+	for g in generals:
+		if g.side == u.side and g.up() and g.pos.distance_to(u.anchor) < Config.GENERAL_RADIUS + u.half_w * 0.4: return true
+	return false
 
 func friends_near(u: Unit, d: float) -> int:
 	var c := 0
@@ -761,13 +811,15 @@ func heard(s: int, u: Unit, o: Dictionary, how: String) -> void:
 		sfx.play("drum", Terrain.v3(u.anchor, 2))
 
 func on_general_hurt(g: General, d: float) -> void:
-	if g.side == 0:
+	if g == generals[0]:
 		hud.hurt = 1.0
 		player.shake = minf(d * 0.012, 0.6)
 
 func on_general_down(g: General) -> void:
-	if g.side == 0:
+	if g == generals[0]:
 		player.fly = g.pos
 		hud.log_line("You are down! Your officers must decide for themselves" if g.lives > 0 else "You have fallen. The officers fight on alone", Color(1, 0.4, 0.3))
-	elif vision.sees_general(0):
+	elif g.side == 0:
+		hud.log_line("%s has fallen! His men are shaken" % (g.title if g.title != "" else "The other general"), Color(1, 0.4, 0.3))
+	elif g.visible:
 		hud.log_line("The enemy general has fallen!", Color(0.6, 1, 0.6))

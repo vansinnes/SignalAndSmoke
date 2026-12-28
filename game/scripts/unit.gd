@@ -153,6 +153,7 @@ var chase_from := Vector2.ZERO
 var chase_t := 0.0
 var chase_look := 0.0
 var hounded := -99.0         # routed: riders are after them until this moment
+var corps := 0              # whose men: 0 the general in command (you), 1 and 2 the generals who came along
 var roll := -1             # its place in the campaign army it belongs to
 var finished := false        # routed: ridden down, they will never rally
 var finished_t := 0.0
@@ -328,6 +329,9 @@ func what() -> String:
 	return ""
 
 ## Light infantry on foot: fewer men, longer reach, and they can skirmish.
+func yours() -> bool:
+	return side == 0 and corps == 0
+
 func skirmisher() -> bool:
 	return look == "light"
 
@@ -2032,7 +2036,7 @@ func _initiative() -> void:
 	# a cut-off officer falls back on his own character
 	if battle.time - last_order_t < 45.0 or state != St.HOLD or kind != Kind.INF or is_reserve:
 		return
-	if flag_down <= 0.0 and battle.nets[side].post_sees(self):
+	if flag_down <= 0.0 and battle.net_of(self).post_sees(self):
 		return
 	if personality == "reckless" and target and gap(target) < 35.0 and morale > 65.0:
 		battle.say(side, "%s has no orders. %s charges on his own!" % [uname, officer], self)
