@@ -18,6 +18,8 @@ func build() -> void:
 	gm.set_shader_parameter("strips", Terrain.rows.size())
 	gm.set_shader_parameter("turn", Terrain.turn)
 	gm.set_shader_parameter("tint", {plains = Vector3(0.95, 1.05, 0.9), hills = Vector3(1.12, 0.98, 0.95), farmland = Vector3(1.0, 1.0, 0.95), classic = Vector3.ONE}[Terrain.kind])
+	gm.set_shader_parameter("snow", float(Terrain.here.get("snow", 0.0)))
+	gm.set_shader_parameter("dry", float(Terrain.here.get("dry", 0.0)))
 	var spots := PackedVector3Array(Terrain.woods)
 	var yards := PackedVector3Array(Terrain.yards)
 	spots.resize(8)
@@ -42,7 +44,8 @@ func _trees(rng: RandomNumberGenerator) -> void:
 	# trees around the edges of the field, detailed ones nearest to you
 	var spots: Array[Vector2] = []
 	var thick: float = {plains = 0.2, hills = 0.05, farmland = 0.16, classic = 0.12}[Terrain.kind]
-	while spots.size() < 900:
+	thick -= 0.10 * float(Terrain.here.get("leafy", 0))
+	while spots.size() < (900 if Terrain.here.get("leafy", 0) >= 0 else 120):
 		var p := Vector2(rng.randf_range(-1000, 1000), rng.randf_range(-1000, 1000))
 		var inside := absf(p.x) < 285 and absf(p.y) < 330
 		if inside or Terrain.noise.get_noise_2d(p.x * 1.4 + 500, p.y * 1.4) < thick:
@@ -96,6 +99,7 @@ func _tree_mat() -> ShaderMaterial:
 	var mat := ShaderMaterial.new()
 	mat.shader = load("res://shaders/grove.gdshader")
 	mat.set_shader_parameter("pal", PackedVector3Array(Palettes.DATA[Models.key("tree", 0)]))
+	mat.set_shader_parameter("snow", float(Terrain.here.get("snow", 0.0)))
 	return mat
 
 func _plant(p: Vector2, a: float, s: Vector3, up: float) -> Transform3D:

@@ -32,8 +32,29 @@ const DATA := {
 		last = ["Huber", "Maier", "Bauer", "Schmid", "Fischer", "Wimmer", "Lechner", "Seidl", "Obermeier", "Stadler", "Brandl", "Kraus", "Zeller", "Aigner", "Rieger", "Hartl", "Pfeiffer", "Neubauer", "Kistler", "Graf"]},
 }
 
+# smaller states of the campaign. Their men wear the cut of a bigger army in their own colours, see Palettes.small()
+const MINOR := {
+	dk = {title = "Denmark-Norway", year = "1807", like = "gb", light = "5th Jægers", cav = ["Hussars", "Dragoons"], text = "Red coats with yellow facings.", coat = "8f2420", facing = "e0c94a", legs = "dcd8cc", plume = "e8e2d2",
+		first = ["Hans", "Jens", "Niels", "Peder", "Christian", "Rasmus", "Søren", "Anders", "Ole", "Lars", "Mads", "Knud", "Frederik", "Jørgen", "Poul", "Morten"],
+		last = ["Jensen", "Nielsen", "Hansen", "Pedersen", "Andersen", "Larsen", "Holm", "Lund", "Berg", "Krogh", "Bruun", "Dahl", "Winther", "Friis", "Juul", "Skov", "Møller", "Lind", "Vang", "Bech"]},
+	pt = {title = "Portugal", year = "1806", like = "gb", light = "5th Caçadores", cav = ["Hussars", "Dragoons"], text = "Dark blue coats with red facings.", coat = "26375f", facing = "b2322f", legs = "dcd8cc", plume = "e8e2d2",
+		first = ["João", "Manuel", "José", "António", "Francisco", "Luís", "Pedro", "Domingos", "Joaquim", "Miguel", "Bernardo", "Tomás", "Rui", "Duarte", "Simão", "Vasco"],
+		last = ["Silva", "Santos", "Ferreira", "Pereira", "Oliveira", "Costa", "Rodrigues", "Martins", "Sousa", "Gomes", "Lopes", "Marques", "Almeida", "Ribeiro", "Pinto", "Carvalho", "Teixeira", "Moreira", "Correia", "Mendes"]},
+	na = {title = "Naples", year = "1805", like = "es", light = "5th Cacciatori", cav = ["Hussars", "Dragoons"], text = "White coats with blue facings.", coat = "e2ddcf", facing = "3f6ea5", legs = "e2ddcf", plume = "b3262a",
+		first = ["Giuseppe", "Antonio", "Francesco", "Gennaro", "Vincenzo", "Luigi", "Pasquale", "Raffaele", "Salvatore", "Carlo", "Nicola", "Domenico", "Michele", "Pietro", "Ferdinando", "Ciro"],
+		last = ["Esposito", "Russo", "Romano", "Greco", "Marino", "Conte", "De Luca", "Rizzo", "Bruno", "Gallo", "Costa", "Caruso", "Ferrara", "Santoro", "Leone", "Longo", "Gentile", "Vitale", "Serra", "Amato"]},
+	ot = {title = "Ottoman Empire", year = "1806", like = "ru", light = "5th Sharpshooters", cav = ["Sipahi", "Deli"], text = "The Sultan's new army in crimson and green.", coat = "7a2430", facing = "2f5a46", legs = "3c5a86", plume = "e8e2d2",
+		first = ["Mehmed", "Ahmed", "Mustafa", "Ali", "Hasan", "Hüseyin", "Osman", "İbrahim", "Süleyman", "Yusuf", "Halil", "Ömer", "Murad", "Selim", "Kasım", "Bekir"],
+		last = ["Pasha", "Ağa", "Bey", "Çelebi", "Efendi", "Demir", "Yılmaz", "Kaya", "Arslan", "Doğan", "Kurt", "Aydın", "Özkan", "Şahin", "Polat", "Bulut", "Koç", "Korkmaz", "Tekin", "Erdem"]},
+	ch = {title = "Switzerland", year = "1804", like = "pr", light = "5th Carabiniers", cav = ["Hussars", "Dragoons"], text = "Dark green coats with red facings.", coat = "34463c", facing = "a92c2f", legs = "73767a", plume = "b3262a",
+		first = ["Hans", "Jakob", "Ulrich", "Konrad", "Heinrich", "Rudolf", "Niklaus", "Peter", "Johann", "Melchior", "Beat", "Kaspar", "Urs", "Walter", "Balthasar", "Felix"],
+		last = ["Müller", "Meier", "Schmid", "Keller", "Huber", "Gerber", "Brunner", "Baumann", "Frei", "Zimmermann", "Moser", "Widmer", "Wyss", "Graf", "Roth", "Suter", "Bühler", "Kunz", "Hofer", "Lüthi"]},
+}
+static func data(nat: String) -> Dictionary:
+	return DATA[nat] if DATA.has(nat) else MINOR[nat]
+
 static func of(s: int) -> Dictionary:
-	return DATA[side[s]]
+	return data(side[s])
 
 static var flags := {}
 static func flag(nat: String) -> Texture2D:

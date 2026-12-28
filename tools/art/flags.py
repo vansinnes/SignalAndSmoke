@@ -56,3 +56,14 @@ a, b = 64, 64
 for j in range(-1, 6):
     for i in range(-3, 9): cx = i * 64 + j * 20; cy = j * 52 + 26; poly(x, "#6d9bcb", [(cx, cy - 26), (cx + 32, cy), (cx, cy + 26), (cx - 32, cy)])
 save(s, "by")
+# --- the smaller states of the campaign
+s, x = new("#a8262b"); rect(x, "#e6e0d2", 118, 0, 44, H); rect(x, "#e6e0d2", 0, 106, W, 44); save(s, "dk")
+s, x = new("#e4dfd2"); x.set_source_rgb(*rgb("#d9a92e")); x.arc(W / 2, H / 2, 62, 0, math.tau); x.fill(); poly(x, "#b02a2e", [(150, 82), (234, 82), (234, 140), (192, 182), (150, 140)]); poly(x, "#e4dfd2", [(164, 96), (220, 96), (220, 134), (192, 162), (164, 134)])
+for a in ((192, 104), (192, 146), (176, 124), (192, 124), (208, 124)): rect(x, "#25356f", a[0] - 5, a[1] - 5, 10, 12)
+save(s, "pt")
+s, x = new("#e4dfd2"); x.set_source_rgb(*rgb("#d9a92e")); x.arc(W / 2, H / 2 + 4, 66, 0, math.tau); x.fill(); x.set_source_rgb(*rgb("#2f4d8c")); x.arc(W / 2, H / 2 + 4, 52, 0, math.tau); x.fill()
+for a in ((172, 118), (212, 118), (192, 150)): poly(x, "#d9a92e", [(a[0], a[1] - 16), (a[0] + 11, a[1]), (a[0], a[1] + 14), (a[0] - 11, a[1])])
+poly(x, "#d9a92e", [(150, 62), (160, 38), (176, 56), (192, 32), (208, 56), (224, 38), (234, 62)]); save(s, "na")
+s, x = new("#a3232a"); x.set_source_rgb(*rgb("#e6e0d2")); x.arc(170, H / 2, 62, 0, math.tau); x.fill(); x.set_source_rgb(*rgb("#a3232a")); x.arc(190, H / 2, 50, 0, math.tau); x.fill()
+poly(x, "#e6e0d2", [(262 + (26 if k % 2 == 0 else 11) * math.cos(k * math.pi / 8 + math.pi), H / 2 + (26 if k % 2 == 0 else 11) * math.sin(k * math.pi / 8 + math.pi)) for k in range(16)]); save(s, "ot")
+s, x = new("#b02a2e"); rect(x, "#e6e0d2", W / 2 - 24, 48, 48, 160); rect(x, "#e6e0d2", W / 2 - 80, 104, 160, 48); save(s, "ch")

@@ -120,7 +120,16 @@ func _unhandled_input(e: InputEvent) -> void:
 		elif e.keycode == KEY_ENTER or e.keycode == KEY_KP_ENTER: press("go")
 
 func press(k: String) -> void:
-	if k == "go":
+	if k == "camp" or k == "resume":
+		Battle.brief = {}
+		Realm.S = {}
+		if k == "resume" and not Realm.load_game(): return
+		going = true
+		await get_tree().process_frame
+		await get_tree().process_frame
+		get_tree().change_scene_to_file("res://campaign.tscn")
+	elif k == "go":
+		Battle.brief = {}
 		going = true
 		Nations.remember()
 		Terrain.want = Nations.field
@@ -167,6 +176,10 @@ func _draw_ui() -> void:
 	var mid := v.x * 0.5
 	txt(Vector2(0, 74), "Smoke and Signal", 58, PAPER, HORIZONTAL_ALIGNMENT_CENTER, v.x)
 	txt(Vector2(0, 108), "You command by flag. No unit knows what you want until its own flag answers.", 17, Color(PAPER, 0.85), HORIZONTAL_ALIGNMENT_CENTER, v.x)
+	var saved := Realm.has_save()
+	_button("camp", Rect2(mid - (318 if saved else 160), 126, 308 if saved else 320, 52), "New campaign", 24, false, true)
+	if saved: _button("resume", Rect2(mid + 10, 126, 308, 52), "Continue the campaign", 24, false, true)
+	txt(Vector2(0, 204), "Or fight a single battle:", 17, Color(PAPER, 0.85), HORIZONTAL_ALIGNMENT_CENTER, v.x)
 	for s in 2:
 		var x := 40.0 if s == 0 else v.x - 300.0
 		var y := 158.0

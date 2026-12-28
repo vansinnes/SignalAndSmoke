@@ -10,6 +10,8 @@ uniform vec3 groves[8];   // x, z, radius
 uniform int grove_n = 0;
 uniform vec3 yards[4];    // the same for farmsteads
 uniform int yard_n = 0;
+uniform float snow = 0.0;
+uniform float dry = 0.0;
 // cloud shadows, set by air.gd
 uniform sampler2D clouds : repeat_enable, filter_linear_mipmap, hint_default_black;
 uniform vec2 cloud_air = vec2(0.0);
@@ -74,6 +76,8 @@ void fragment() {
 			c = mix(f, c, smoothstep(groves[i].z - 3.5, groves[i].z + 3.0, d));
 		}
 	}
+	c = mix(c, c * vec3(1.55, 1.18, 0.95) + vec3(0.03, 0.02, 0.0), dry * 0.8);
+	if (snow > 0.0) c = mix(c, vec3(0.43, 0.46, 0.51), snow * smoothstep(0.16, 0.42, big * 0.6 + ns(q * 0.35) * 0.4 + 0.12));
 	// dirt road across the field
 	float road = abs(q.x - road_shape.x * sin(q.y * road_shape.y + road_shape.z) - road_shape.w);
 	c = mix(vec3(0.17, 0.125, 0.075), c, smoothstep(2.2, 4.0, road + fine));

@@ -1,5 +1,22 @@
 # Patch notes
 
+## 28 December 2026: The Campaign
+
+### New
+- **Campaign:** choose "New campaign" in the main menu and rule one of eight nations from 1 September 1805. One turn is one day, and the game is saved every day.
+- **The map:** Europe with 149 provinces, drawn as an old map on a table. Generals stand on it with their portraits.
+- **People and taxes:** every province has people who work and pay taxes. High taxes make them angry, and angry people riot. Work, food and peace make them content.
+- **Production:** farms, lumber mills, iron works, coal mines and textile mills give goods and jobs. Ports and barracks can be built too.
+- **Trade:** trade treaties bring in customs every day. Tell the merchants which goods to sell, buy or keep.
+- **Recruiting:** units cost money, textiles, iron and lumber, and need upkeep and food.
+- **Armies:** up to ten units each. They march freely, slower in woods, mountains and winter, and take an undefended city in three days.
+- **Ships:** transport ships carry armies across the water, two units each. They have no guns.
+- **Fog of war:** you see your own and your allies' provinces and what is near your armies.
+- **Diplomacy:** trade treaties, alliances, gifts, war and peace. Allies join when one of them is attacked.
+- **Battles:** when armies meet, fight it yourself, leave it to the officers or fall back. The battlefield follows the place on the map: farmland, woods, hills, mountains, steppe, and snow in winter. Losses are carried back to the map.
+- **Smaller states:** Denmark-Norway, Portugal, Naples, the Ottoman Empire and Switzerland take part with their own coats and flags.
+- **Goal:** hold four foreign capitals of the great powers.
+
 ## 27 December 2026: Skirmishers and Clouds
 
 ### New

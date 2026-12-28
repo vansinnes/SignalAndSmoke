@@ -153,6 +153,7 @@ var chase_from := Vector2.ZERO
 var chase_t := 0.0
 var chase_look := 0.0
 var hounded := -99.0         # routed: riders are after them until this moment
+var roll := -1             # its place in the campaign army it belongs to
 var finished := false        # routed: ridden down, they will never rally
 var finished_t := 0.0
 

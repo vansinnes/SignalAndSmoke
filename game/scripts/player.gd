@@ -106,6 +106,9 @@ func _unhandled_input(e: InputEvent) -> void:
 		if not battle.running:
 			if e.button_index == MOUSE_BUTTON_LEFT:
 				if battle.hud.menu_rect.has_point(e.position):
+					if not Battle.brief.is_empty():
+						battle.report_back(not battle.over)
+						return
 					Engine.time_scale = 1.0
 					get_tree().change_scene_to_file("res://menu.tscn")
 				elif battle.over and not battle.hud.again_rect.has_point(e.position):

@@ -11,6 +11,8 @@ var frozen := false        # thinking pause: look around, give orders, nothing m
 var choosing := false      # order wheel open: time crawls
 var slow := false          # half speed
 var env: Environment
+## A battle of the campaign: {fight, me (0 attacker, 1 defender), armies [mine, his], ground}. Empty for a single battle.
+static var brief := {}
 var over := false
 var winner := -1
 var units: Array[Unit] = []
@@ -83,7 +85,67 @@ func _ready() -> void:
 		player.start()
 	player._process(0.0)   # put the camera in place before the first picture is drawn
 
+## The companies of a campaign army find their places: infantry in line, the rest of it in reserve, horse on the wings.
+func _called_up(s: int, z: float) -> void:
+	var f := Vector2(0, -z)
+	var m := -f.y
+	var list: Array = brief.armies[s]
+	var foot := []
+	var horse := []
+	var guns := []
+	for i in list.size():
+		var kind: String = list[i].look
+		if kind in ["hussar", "dragoon"]: horse.append(i)
+		elif kind == "gunner": guns.append(i)
+		else: foot.append(i)
+	# grenadiers on the right of the line, light infantry on the left, as custom demands
+	var rank := {grenadier = 0, line = 1, light = 2}
+	foot.sort_custom(func(a: int, b: int) -> bool: return rank[list[a].look] < rank[list[b].look] or (list[a].look == list[b].look and a < b))
+	var front := foot.slice(0, 5)
+	for i: int in foot:
+		if list[i].look == "light" and not i in front and front.size() == 5: front[4] = i
+	var back := foot.filter(func(i: int) -> bool: return not i in front)
+	var key := 1
+	for k in front.size(): key = _enlist(s, front[k], Vector2((k - (front.size() - 1) * 0.5) * 42.0 * m, 105 * z), f, key, false)
+	for k in horse.size(): key = _enlist(s, horse[k], Vector2((-150.0 if k % 2 == 0 else 150.0) * m, (125 + 30 * (k / 2)) * z), f, key, false)
+	for k in guns.size(): key = _enlist(s, guns[k], Vector2((-24.0 if k == 0 else (34.0 if k == 1 else (k - 2) * 60.0 - 95.0)) * m, 152 * z), f, key, false)
+	for k in back.size(): key = _enlist(s, back[k], Vector2((k - (back.size() - 1) * 0.5) * 62.0 * m, (185 if k < 5 else 215) * z), f, key, true)
+
+func _enlist(s: int, i: int, at: Vector2, f: Vector2, key: int, spare: bool) -> int:
+	var c: Dictionary = brief.armies[s][i]
+	var q: float = {line = 0.95, light = 1.05, grenadier = 1.2, hussar = 1.05, dragoon = 1.1, gunner = 1.1}[c.look] + 0.05 * c.xp
+	var kind := Unit.Kind.ART if c.look == "gunner" else (Unit.Kind.CAV if c.look in ["hussar", "dragoon"] else Unit.Kind.INF)
+	_unit(s, kind, c.name, at, f, int(c.n), q, mini(key, 9), c.look)
+	units[-1].is_reserve = spare
+	units[-1].roll = i
+	return key + 1
+
+## Back to the map table with whoever is left. given_up: you rode off before it was decided.
+func report_back(given_up := false) -> void:
+	var left := []
+	for s in 2:
+		var row := []
+		row.resize((brief.armies[s] as Array).size())
+		row.fill(0)
+		for u in units:
+			if u.side == s and u.roll >= 0: row[u.roll] = roundi(u.n * (0.3 if u.finished else 1.0))
+		left.append(row)
+	var won := winner == 0 and not given_up
+	if given_up:
+		for i in left[0].size(): left[0][i] = roundi(left[0][i] * 0.85)
+	var g: Dictionary = brief.fight
+	var mine_first: bool = brief.me == 0
+	Realm.S.fights.erase(g)
+	Realm.aftermath(g, won == mine_first, left[0] if mine_first else left[1], left[1] if mine_first else left[0])
+	Realm.save()
+	brief = {}
+	Engine.time_scale = 1.0
+	get_tree().change_scene_to_file("res://campaign.tscn")
+
 func _army(s: int, z: float) -> void:
+	if not brief.is_empty():
+		_called_up(s, z)
+		return
 	var f := Vector2(0, -z)
 	var m := -f.y  # mirror so unit 1 is always on its own left
 	var line := ["1st Grenadiers", "2nd Line", "3rd Line", "4th Line", Nations.of(s).light]

@@ -16,6 +16,9 @@ static func key(kind: String, side: int) -> String:
 static func shape(file: String) -> String:
 	var k := file.get_slice("_", 0)
 	var nat := file.get_slice("_", 1)
+	if Nations.MINOR.has(nat):
+		nat = Nations.MINOR[nat].like
+		file = k + "_" + nat
 	if k == "reserve": return "reserve_fr"
 	if k == "finial": return file if nat == "fr" else "finial_gb"
 	if k in ["officer", "signalman", "general", "aide"]: return k + ("_fr" if nat in ["fr", "es", "by"] else "_xx")
@@ -45,9 +48,23 @@ static func lod_for(dist: float) -> int:
 static func material(side: int, kind := "line") -> ShaderMaterial:
 	var m := ShaderMaterial.new()
 	m.shader = shader
-	m.set_shader_parameter("pal", PackedVector3Array(Palettes.DATA[key(kind, side)]))
+	m.set_shader_parameter("pal", PackedVector3Array(_colours(kind, side)))
 	m.set_shader_parameter("role", ROLE.get(kind, 0))
 	return m
+
+## The small states borrow a palette and change coat, facings, trousers and plume.
+static func _colours(kind: String, side: int) -> Array:
+	var k := key(kind, side)
+	if Palettes.DATA.has(k): return Palettes.DATA[k]
+	var m: Dictionary = Nations.MINOR[Nations.side[side]]
+	var out: Array = Palettes.DATA[kind + "_" + m.like].duplicate()
+	for q: Array in ([[2, "legs"], [6, "facing"], [13, "plume"]] if kind == "reserve" else [[1, "coat"], [2, "legs"], [6, "facing"], [13, "plume"]]):
+		var c := Color(m[q[1]]).srgb_to_linear()
+		if kind == "light" and q[1] == "coat": c = c.darkened(0.35)
+		if kind in ["hussar", "gunner"] and q[1] == "coat": c = Color(m.facing).srgb_to_linear().darkened(0.45)
+		if kind in ["hussar", "gunner"] and q[1] == "facing": c = Color(m.coat).srgb_to_linear()
+		out[q[0]] = Vector3(c.r, c.g, c.b)
+	return out
 
 static func figure(kind: String, side: int) -> Figure:
 	var f := Figure.new()

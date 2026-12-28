@@ -420,7 +420,7 @@ func _deploy(w: float, h: float) -> void:
 	var d := battle.player.deploy
 	_wind(Vector2(w - 240, h - 210), d.yaw)
 	txt(Vector2(0, 44), "Place your army", 32, PAPER, HORIZONTAL_ALIGNMENT_CENTER, w)
-	txt(Vector2(0, 70), "%s against %s, %s. %s. Press N for another field. Stay inside the gold box, the enemy deploys in the red one." % [Nations.of(0).title, Nations.of(1).title, Config.LEVELS[Config.level].to_lower(), Terrain.TITLES[Terrain.kind]], 16, Color(PAPER, 0.85), HORIZONTAL_ALIGNMENT_CENTER, w)
+	txt(Vector2(0, 70), "%s against %s, %s. %s. %sStay inside the gold box, the enemy deploys in the red one." % [Nations.of(0).title, Nations.of(1).title, Config.LEVELS[Config.level].to_lower(), _ground_name(), "Press N for another field. " if Battle.brief.is_empty() else ""], 16, Color(PAPER, 0.85), HORIZONTAL_ALIGNMENT_CENTER, w)
 	_tags()
 	for t: Array in [[battle.generals[0].pos, "You"], [battle.nets[0].post, "Signal post"]]:
 		var p := Terrain.v3(t[0], 9.0)
@@ -516,6 +516,9 @@ func _count(v: int, from: float) -> String:
 	var k := clampf((end_t - from) / 1.1, 0.0, 1.0)
 	return str(int(round(v * (1.0 - pow(1.0 - k, 3.0)))))
 
+func _ground_name() -> String:
+	return Terrain.TITLES[Terrain.kind] if Battle.brief.is_empty() else Battle.brief.place
+
 func _end_screen(w: float, h: float) -> void:
 	if report.is_empty():
 		return
@@ -538,10 +541,14 @@ func _end_screen(w: float, h: float) -> void:
 	txt(Vector2(0, 86), v[0], size_, Color(1, 0.86, 0.45, ta) if won else Color(0.95, 0.6, 0.52, ta), HORIZONTAL_ALIGNMENT_CENTER, w)
 	for s: float in [-1.0, 1.0]: _laurel(Vector2(mid + s * (tw * 0.5 + 62.0), 62), s, Color(gold if won else Color(0.55, 0.5, 0.45), ta), clampf((end_t - 0.5) / 0.9, 0.0, 1.0))
 	txt(Vector2(0, 128), v[1], 19, Color(PAPER, 0.9 * ta), HORIZONTAL_ALIGNMENT_CENTER, w)
-	txt(Vector2(0, 152), "%s against %s   ·   %s   ·   %s   ·   %d min %02d s" % [Nations.of(0).title, Nations.of(1).title, Terrain.TITLES[Terrain.kind], Config.LEVELS[Config.level], int(battle.time) / 60, int(battle.time) % 60], 15, Color(PAPER, 0.6 * ta), HORIZONTAL_ALIGNMENT_CENTER, w)
+	txt(Vector2(0, 152), "%s against %s   ·   %s   ·   %s   ·   %d min %02d s" % [Nations.of(0).title, Nations.of(1).title, _ground_name(), Config.LEVELS[Config.level], int(battle.time) / 60, int(battle.time) % 60], 15, Color(PAPER, 0.6 * ta), HORIZONTAL_ALIGNMENT_CENTER, w)
 	_balance(Rect2(mid - 330, 168, 660, 16), clampf((end_t - 0.6) / 1.2, 0.0, 1.0))
 	for s in 2: _side_report(s, mid - 690.0 if s == 0 else mid + 20.0, 206.0, 670.0, won == (s == 0))
 	var y := h - 72.0
+	if not Battle.brief.is_empty():
+		again_rect = Rect2()
+		menu_rect = _big_button(Vector2(mid - 110, y), "Back to the map", true)
+		return
 	again_rect = _big_button(Vector2(mid - 240, y), "Fight again", true)
 	menu_rect = _big_button(Vector2(mid + 20, y), "Main menu", false)
 
@@ -662,4 +669,4 @@ func _menu_button(p: Vector2) -> void:
 	var over := menu_rect.has_point(get_viewport().get_mouse_position())
 	draw_rect(menu_rect, Color(0.62, 0.45, 0.13) if over else Color(0.2, 0.17, 0.1, 0.95))
 	draw_rect(menu_rect, Color(1, 0.82, 0.3), false, 2)
-	txt(p + Vector2(0, 30), "Main menu", 20, PAPER, HORIZONTAL_ALIGNMENT_CENTER, 220)
+	txt(p + Vector2(0, 30), "Main menu" if Battle.brief.is_empty() else "Leave the field", 20, PAPER, HORIZONTAL_ALIGNMENT_CENTER, 220)

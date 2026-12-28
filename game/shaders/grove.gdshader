@@ -4,7 +4,8 @@ shader_type spatial;
 render_mode diffuse_lambert, specular_disabled;
 
 uniform vec3 pal[16];
-uniform float open = 0.0;   // 1 = your men stand among these trees
+uniform float open = 0.0;
+uniform float snow = 0.0;   // 1 = your men stand among these trees
 varying vec3 col;
 varying float up;           // metres above the root
 varying float near;
@@ -34,6 +35,6 @@ void fragment() {
 	int k = x ^ y;
 	float grid = float(((k & 1) << 3) | ((y & 1) << 2) | (k & 2) | ((y & 2) >> 1));
 	if (gone > (grid + 0.5) / 16.0) discard;
-	ALBEDO = col;
+	ALBEDO = mix(col, vec3(0.46, 0.49, 0.54), snow * 0.55 * smoothstep(1.5, 5.0, up));
 	ROUGHNESS = 0.95;
 }

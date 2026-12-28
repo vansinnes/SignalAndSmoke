@@ -7,6 +7,7 @@ var at := PackedVector2Array()
 var next := 0
 
 func setup() -> void:
+	visible = Terrain.here.get("snow", 0.0) < 0.5
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var rng := RandomNumberGenerator.new()

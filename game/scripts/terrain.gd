@@ -13,6 +13,9 @@ static var kind := "plains"
 static var want := ""       # set this before the battle loads to choose the kind of country
 static var want_seed := 0   # and this to get the same field again
 static var field_seed := 0
+## What the campaign knows about the place: leafy 0 to 2, steep 1 or more, snow 0 or 1, dry 0 to 1.
+static var place := {}
+static var here := {}           # the same for the field that is standing now
 static var H := PackedFloat32Array()
 static var noise: FastNoiseLite
 static var amp := 3.0
@@ -46,6 +49,8 @@ static func build() -> void:
 	field_seed = want_seed if want_seed != 0 else (1805 if kind == "classic" else randi() % 1000000 + 1)
 	want = ""
 	want_seed = 0
+	here = place
+	place = {}
 	var rng := RandomNumberGenerator.new()
 	rng.seed = field_seed
 	noise = FastNoiseLite.new()
@@ -81,11 +86,12 @@ static func _shape(rng: RandomNumberGenerator) -> void:
 	road = Vector4(rng.randf_range(15, 45), rng.randf_range(0.007, 0.014), rng.randf() * TAU, rng.randf_range(-70, 70))
 	var knoll: float = {plains = 6.0, hills = 13.0, farmland = 7.0}[kind]
 	amp = {plains = 2.0, hills = 5.5, farmland = 2.4}[kind]
+	amp *= here.get("steep", 1.0)
 	# a rise for each general, so neither army starts blind
 	hills.append(Vector4(rng.randf_range(-20, 20), 178, knoll, 4400))
 	hills.append(Vector4(rng.randf_range(-20, 20), -178, knoll, 4400))
 	for k in rng.randi_range(7, 10) if kind == "hills" else rng.randi_range(1, 4):
-		var hi := rng.randf_range(7, 17) if kind == "hills" else rng.randf_range(2.5, 5.5)
+		var hi: float = rng.randf_range(7, 17) * here.get("steep", 1.0) if kind == "hills" else rng.randf_range(2.5, 5.5)
 		hills.append(Vector4(rng.randf_range(-300, 300), rng.randf_range(-230, 230), hi, rng.randf_range(2600, 6000) if kind == "hills" else rng.randf_range(4000, 9000)))
 
 ## Both signal posts must see all their units where the armies start.
@@ -182,8 +188,12 @@ const STARTS: Array[Vector2] = [Vector2(-84, 105), Vector2(-42, 105), Vector2(0,
 
 ## Some between the armies, and as many on your half as on his.
 static func _groves(rng: RandomNumberGenerator) -> void:
-	var each := 2 if kind == "hills" else 1
-	var middle := rng.randi_range(1 if kind == "farmland" else 0, {plains = 2, hills = 2, farmland = 3}[kind])
+	var leafy: int = here.get("leafy", 0)
+	var each := (2 if kind == "hills" else 1) + (1 if leafy > 1 else 0)
+	var middle := rng.randi_range(1 if kind == "farmland" else 0, {plains = 2, hills = 2, farmland = 3}[kind]) + mini(leafy, 1)
+	if leafy < 0:   # the steppe
+		each = 0
+		middle = 0
 	for k in middle:
 		_try_places(rng, rng.randf_range(17, 27), 24.0, func(r: float) -> Vector2:
 			# spread over the front, and not all on one side of the centre line

@@ -2,6 +2,15 @@
 
 A Napoleonic battle where every order travels by flag. Made for Godot 4.8.
 
+
+## The campaign
+
+`campaign.tscn` is the map table. The code is in `scripts/campaign`: `world.gd` (the map as the rules see it), `realm.gd` (all rules
+and the saved game), `rivals.gd` (the other rulers), `table.gd` (picture and mouse), `desk.gd` (panels), `pieces.gd` (things on the table).
+Prices, yields and unit costs are the tables at the top of `realm.gd`. The map comes from `tools/campaign`: `provinces.py` lists the
+provinces, `bake.py` works them out from Natural Earth data (public domain), `paint.py` draws the paper and `portraits.py` the portraits.
+The typeface is IM Fell English (SIL Open Font License, see `art/fonts/OFL.txt`).
+
 ## Play
 1. Open Godot, choose Import, and pick `project.godot` in this folder.
 2. Press F5.
