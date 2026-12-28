@@ -50,6 +50,7 @@ static func material(side: int, kind := "line") -> ShaderMaterial:
 	m.shader = shader
 	m.set_shader_parameter("pal", PackedVector3Array(_colours(kind, side)))
 	m.set_shader_parameter("role", ROLE.get(kind, 0))
+	m.set_shader_parameter("worn", 1.0 if Look.modern() else 0.0)
 	return m
 
 ## The small states borrow a palette and change coat, facings, trousers and plume.

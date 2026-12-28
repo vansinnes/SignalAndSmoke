@@ -29,33 +29,16 @@ func _stage() -> void:
 	var gm := ShaderMaterial.new()
 	gm.shader = load("res://shaders/ground.gdshader")
 	gm.set_shader_parameter("road_shape", Vector4(30, 0.01, 0, 60))
+	Look.dress(gm)
 	g.material_override = gm
 	add_child(g)
 	var sun := DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-34, 28, 0)
+	sun.rotation_degrees = Vector3(-38, -55, 0)
 	sun.light_color = Color(1.0, 0.92, 0.78)
-	sun.light_energy = 1.7
+	sun.light_energy = 2.3 if Look.modern() else 1.7
 	sun.shadow_enabled = true
 	add_child(sun)
 	Settings.light(sun, 40.0)
-	var sky := ProceduralSkyMaterial.new()
-	sky.sky_top_color = Color(0.30, 0.42, 0.60)
-	sky.sky_horizon_color = Color(0.86, 0.78, 0.66)
-	sky.ground_horizon_color = Color(0.86, 0.78, 0.66)
-	var env := Environment.new()
-	env.background_mode = Environment.BG_SKY
-	env.sky = Sky.new()
-	env.sky.sky_material = sky
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	env.ambient_light_energy = 1.5
-	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	env.fog_enabled = true
-	env.fog_light_color = Color(0.84, 0.78, 0.68)
-	env.fog_density = 0.004
-	env.fog_sky_affect = 0.0
-	var we := WorldEnvironment.new()
-	we.environment = env
-	add_child(we)
 	cam = Camera3D.new()
 	cam.fov = 34.0
 	cam.position = Vector3(0, 1.75, 11.5)
@@ -64,6 +47,9 @@ func _stage() -> void:
 	air = Air.new()
 	add_child(air)
 	air.build(null, sun)
+	var we := WorldEnvironment.new()
+	we.environment = Look.outdoors(air.sky)
+	add_child(we)
 	cam.make_current()
 
 ## A few men of the chosen army step forward: line, grenadier, light infantry and gunner, cavalry behind.

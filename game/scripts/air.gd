@@ -4,6 +4,8 @@ class_name Air extends Node3D
 
 var battle: Battle
 var dome: MeshInstance3D
+var sky := 1                 # which of the baked skies
+var to_sun := Vector3.UP
 var clouds: ShaderMaterial
 var ground: ShaderMaterial
 var drift := Vector2.ZERO
@@ -21,34 +23,33 @@ func build(b: Battle, sun: DirectionalLight3D, gm: ShaderMaterial = null) -> voi
 	battle = b
 	ground = gm
 	drift = Vector2(randf(), randf()) * Config.CLOUD_TILE
-	var tex: Texture2D = load("res://art/sky/clouds.png")
-	var to_sun := sun.basis.z.normalized()
-	var many := randf_range(Config.CLOUD_LEAST, Config.CLOUD_MOST)
+	to_sun = sun.basis.z.normalized()
+	sky = Look.pick_sky()
 	var m := SphereMesh.new()
 	m.radius = 2000.0
-	m.height = 2000.0
-	m.is_hemisphere = true
-	m.radial_segments = 32
-	m.rings = 12
+	m.height = 4000.0
+	m.radial_segments = 48
+	m.rings = 24
 	clouds = ShaderMaterial.new()
-	clouds.shader = load("res://shaders/clouds.gdshader")
+	clouds.shader = load("res://shaders/dome.gdshader")
 	clouds.render_priority = -100
+	clouds.set_shader_parameter("tex", Look.picture("sky_%d" % sky))
+	clouds.set_shader_parameter("sun", to_sun)
 	dome = MeshInstance3D.new()
 	dome.mesh = m
 	dome.material_override = clouds
 	dome.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	dome.extra_cull_margin = 16000.0
 	add_child(dome)
-	for q: ShaderMaterial in [clouds, ground]:
-		if q == null: continue
-		q.set_shader_parameter("clouds" if q == ground else "tex", tex)
-		q.set_shader_parameter("tile", Config.CLOUD_TILE)
-		q.set_shader_parameter("cover", 1.0 - many)
-	clouds.set_shader_parameter("high", Config.CLOUD_HIGH)
-	clouds.set_shader_parameter("sun", to_sun)
+	if sky == 4:     # a grey day has a soft sun
+		sun.light_energy *= 0.62
+		sun.light_color = Color(1.0, 0.97, 0.93)
 	if ground:
+		ground.set_shader_parameter("clouds", load("res://art/sky/clouds.png"))
+		ground.set_shader_parameter("tile", Config.CLOUD_TILE)
+		ground.set_shader_parameter("cover", 1.0 - [0.0, 0.42, 0.52, 0.30, 0.45][sky])
 		ground.set_shader_parameter("cloud_throw", Vector2(to_sun.x, to_sun.z) / maxf(to_sun.y, 0.2) * Config.CLOUD_HIGH)
-		ground.set_shader_parameter("cloud_dark", Config.CLOUD_SHADOW)
+		ground.set_shader_parameter("cloud_dark", Config.CLOUD_SHADOW * (0.4 if sky == 4 else 1.0))
 	if b == null:
 		return
 	var homes: Array[Vector2] = []

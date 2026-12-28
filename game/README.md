@@ -156,6 +156,8 @@ Runs slowly in heavy smoke? Lower `SMOKE` in `scripts/config.gd`.
 | `scripts/battle.gd` | Army setup (`_army`), shooting, cannons, victory |
 | `scripts/menu.gd`, `front_page.gd` | The main menu: the picture behind it, and its pages |
 | `scripts/options.gd`, `settings.gd` | The options page, and the saved choices |
+| `scripts/look.gd`, `trees.gd`, `grass.gd`, `effects.gd` | Light and sky, trees, grass, and what the fighting does to the field |
+| `art/look/`, `tools/look/` | Pictures of ground, leaves, smoke and sky, and the programs that make them |
 | `scripts/sheet.gd` | The paper look all menus share |
 | `art/battle.webp` | The painting behind the menu |
 | `test/paint.gd`, `tools/art/painting.py` | Make paintings from scenes in the game (not used by the menu now) |

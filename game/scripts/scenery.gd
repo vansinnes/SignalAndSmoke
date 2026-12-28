@@ -2,6 +2,7 @@ class_name Scenery extends Node3D
 ## Everything on the field you can see but not command: ground, fences, trees, farms.
 
 const TILE := 50.0
+const TINT := {plains = Vector3(0.95, 1.05, 0.9), hills = Vector3(1.12, 0.98, 0.95), farmland = Vector3(1.0, 1.0, 0.95), classic = Vector3.ONE}
 var crowns: Array[ShaderMaterial] = []     # one for each grove
 var open_want := {}      # grove -> 1 when your own men are in it
 var opened := {}         # and how far its crowns have drawn in
@@ -17,7 +18,9 @@ func build() -> void:
 	gm.set_shader_parameter("fields", Terrain.field_map())
 	gm.set_shader_parameter("strips", Terrain.rows.size())
 	gm.set_shader_parameter("turn", Terrain.turn)
-	gm.set_shader_parameter("tint", {plains = Vector3(0.95, 1.05, 0.9), hills = Vector3(1.12, 0.98, 0.95), farmland = Vector3(1.0, 1.0, 0.95), classic = Vector3.ONE}[Terrain.kind])
+	gm.set_shader_parameter("tint", TINT[Terrain.kind])
+	Look.dress(gm)
+	gm.set_shader_parameter("trod", Look.trod)
 	gm.set_shader_parameter("snow", float(Terrain.here.get("snow", 0.0)))
 	gm.set_shader_parameter("dry", float(Terrain.here.get("dry", 0.0)))
 	var spots := PackedVector3Array(Terrain.woods)
@@ -51,7 +54,7 @@ func _trees(rng: RandomNumberGenerator) -> void:
 		if inside or Terrain.noise.get_noise_2d(p.x * 1.4 + 500, p.y * 1.4) < thick:
 			continue
 		spots.append(p)
-	var mat := Models.material(0, "tree")
+	var mat := Trees.material()
 	for kind in 3:
 		for near in 2:
 			var here: Array[Transform3D] = []
@@ -61,7 +64,7 @@ func _trees(rng: RandomNumberGenerator) -> void:
 				if k % 3 == kind and close == (near == 1):
 					var b := Basis(Vector3.UP, rng.randf() * TAU) * Basis.from_scale(Vector3(1.35, rng.randf_range(0.95, 1.05), 1.35))
 					here.append(Transform3D(b, Vector3(p.x, Terrain.raw(p.x, p.y), p.y)))
-			_many(Models.lods("tree_%d" % kind)[0 if near else 2], mat, here)
+			_many(Trees.lods(kind)[1 if near else 2], mat, here)
 
 ## One grove you can march into: trees a few metres apart, bushes along the edge.
 func _grove(k: int) -> void:
@@ -86,35 +89,31 @@ func _grove(k: int) -> void:
 		var t := (2 if rng.randf() < 0.6 else rng.randi() % 2) if firs else (2 if rng.randf() < 0.12 else rng.randi() % 2)
 		var s := rng.randf_range(0.85, 1.2)
 		trees[t].append(_plant(p, rng.randf() * TAU, Vector3(s, s * rng.randf_range(0.95, 1.12), s), 0.0))
-	for t in 3: _grove_mesh("tree_%d" % t, mat, trees[t], 1)
+	for t in 3: _grove_mesh(t, mat, trees[t], 0)
 	var bushes: Array = []
 	for i in int(TAU * w.z / 2.7):
 		var a := rng.randf() * TAU
 		var edge := w.z * (0.96 + 0.08 * sin(a * 2.0 + wob.x) + 0.06 * sin(a * 5.0 + wob.y))
 		var s := rng.randf_range(0.2, 0.42)
 		bushes.append(_plant(Vector2(w.x, w.y) + Vector2.from_angle(a) * (edge if rng.randf() < 0.7 else edge * rng.randf()), rng.randf() * TAU, Vector3(s * 1.25, s, s * 1.25), -1.6 * s))
-	_grove_mesh("tree_1", mat, bushes, 2)
+	_grove_mesh(1, mat, bushes, 1)
 
 func _tree_mat() -> ShaderMaterial:
-	var mat := ShaderMaterial.new()
-	mat.shader = load("res://shaders/grove.gdshader")
-	mat.set_shader_parameter("pal", PackedVector3Array(Palettes.DATA[Models.key("tree", 0)]))
-	mat.set_shader_parameter("snow", float(Terrain.here.get("snow", 0.0)))
-	return mat
+	return Trees.material()
 
 func _plant(p: Vector2, a: float, s: Vector3, up: float) -> Transform3D:
 	return Transform3D(Basis(Vector3.UP, a) * Basis.from_scale(s), Terrain.v3(p, up))
 
-func _grove_mesh(file: String, mat: Material, list: Array, first: int) -> void:
+func _grove_mesh(kind: int, mat: Material, list: Array, first: int) -> void:
 	var at: Array[Transform3D] = []
 	at.assign(list)
 	if at.is_empty():
 		return
-	var lod := Models.lods(file)
+	var lod := Trees.lods(kind)
 	for l in range(first, 4):
 		var mi := _many(lod[l], mat, at)
-		if l > first: mi.visibility_range_begin = [0.0, 0.0, 80.0, 190.0][l] * Config.DETAIL
-		if l < 3: mi.visibility_range_end = [0.0, 80.0, 190.0][l] * Config.DETAIL
+		if l > first: mi.visibility_range_begin = [0.0, 32.0, 90.0, 210.0][l] * Config.DETAIL
+		if l < 3: mi.visibility_range_end = [32.0, 90.0, 210.0][l] * Config.DETAIL
 		else: mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 ## The crowns over your own men draw in, so you can see them from the saddle and from above.
@@ -152,7 +151,7 @@ func _farmsteads() -> void:
 		for k in 4:
 			var p := Vector2(y.x, y.y) + Vector2.from_angle(rng.randf() * TAU) * y.z * rng.randf_range(0.8, 1.05)
 			if not Terrain.house_near(p, 3.0): trees.append(_plant(p, rng.randf() * TAU, Vector3.ONE * rng.randf_range(0.8, 1.05), 0.0))
-	_grove_mesh("tree_0", _tree_mat(), trees, 1)
+	_grove_mesh(0, _tree_mat(), trees, 0)
 
 func _many(mesh: Mesh, mat: Material, at: Array[Transform3D]) -> MultiMeshInstance3D:
 	var mm := MultiMesh.new()

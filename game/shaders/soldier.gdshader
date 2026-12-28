@@ -8,9 +8,12 @@ render_mode diffuse_lambert;
 uniform vec3 pal[16];
 uniform float dts = 0.0;   // time since this unit was last simulated
 uniform float now = 0.0;   // battle clock
+uniform float worn = 0.0;   // 1 = campaign dress: dyes a little faded, cloth with some grain and dust on the legs
 uniform int role = 0;      // 0 musket, 1 sabre, 2 gunner's rammer, 3 flag pole
 varying vec3 col;
 varying float metal;
+varying vec3 spot;
+float grain(vec3 p) { p = fract(p * vec3(12.9898, 78.233, 37.719)); p += dot(p, p.yzx + 19.19); return fract((p.x + p.y) * p.z); }
 
 void rx(inout vec3 p, inout vec3 n, vec3 piv, float a) {
 	float c = cos(a), s = sin(a);
@@ -238,11 +241,14 @@ void vertex() {
 	metal = (slot == 5 || slot == 9) ? 1.0 : 0.0;
 	// faces, hair, horses and cloth differ a little from man to man
 	float vary = slot == 8 ? 0.55 : (slot == 0 || slot == 11 ? 0.4 : 0.2);
+	if (slot != 5 && slot != 9) { float g0 = dot(col, vec3(0.3, 0.55, 0.15)); col = mix(col, mix(vec3(g0), col, 0.72) * 0.68, worn); col = mix(col, vec3(0.150, 0.115, 0.075), worn * 0.40 * smoothstep(0.42, 0.0, VERTEX.y) * step(-0.1, VERTEX.y)); }
+	spot = VERTEX;
 	col *= 1.0 - vary * 0.5 + vary * fract(seed * 7.31 + float(slot) * 0.37);
 }
 
 void fragment() {
-	ALBEDO = col;
+	float near = worn * (1.0 - smoothstep(4.0, 16.0, -VERTEX.z)) * (1.0 - metal);
+	ALBEDO = col * (1.0 + near * 0.22 * (grain(floor(spot * 520.0)) - 0.5) * smoothstep(0.5, 2.5, -VERTEX.z) + near * 0.12 * sin(spot.y * 23.0 + sin(spot.x * 19.0) * 2.0) * sin(spot.x * 13.0 + spot.z * 17.0));
 	METALLIC = metal * 0.75;
 	ROUGHNESS = mix(0.88, 0.34, metal);
 	SPECULAR = 0.3;

@@ -32,6 +32,7 @@ func setup() -> void:
 	var m := ShaderMaterial.new()
 	m.shader = load("res://shaders/smoke.gdshader")
 	m.set_shader_parameter("life_s", Config.SMOKE_LIFE)
+	for k: String in ["puff_a", "puff_b"]: m.set_shader_parameter(k, Look.picture(k, true))
 	material_override = m
 	cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	custom_aabb = AABB(Vector3(-900, -100, -900), Vector3(1800, 300, 1800))

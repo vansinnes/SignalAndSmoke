@@ -59,6 +59,7 @@ var vision: Vision = Vision.new()
 var start_men := [0, 0]
 var balls: Array[Dictionary] = []
 var fallen: Fallen
+var effects: Effects
 var frame_i := 0
 var acc := 0.0
 var check_t := 0.0
@@ -77,6 +78,10 @@ func _ready() -> void:
 	smoke = Smoke.new()
 	add_child(smoke)
 	smoke.setup()
+	(smoke.material_override as ShaderMaterial).set_shader_parameter("sun", air.to_sun)
+	effects = Effects.new()
+	add_child(effects)
+	effects.setup(self)
 	fallen = Fallen.new()
 	add_child(fallen)
 	sfx = Sfx.new()
@@ -258,13 +263,15 @@ func _unit(s: int, k: Unit.Kind, nm: String, at: Vector2, f: Vector2, count: int
 	start_men[s] += count
 
 func _scenery() -> void:
+	Look.chart()
 	scenery = Scenery.new()
 	add_child(scenery)
 	scenery.build()
 	var sun := DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-38, -55, 0)
 	sun.light_color = Color(1.0, 0.93, 0.8)
-	sun.light_energy = 1.7
+	sun.light_energy = 2.3 if Look.modern() else 2.6
+	sun.light_angular_distance = 0.4
 	sun.shadow_enabled = true
 	sun.directional_shadow_max_distance = 170.0
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
@@ -273,22 +280,7 @@ func _scenery() -> void:
 	air = Air.new()
 	add_child(air)
 	air.build(self, sun, scenery.ground)
-	var sky_m := ProceduralSkyMaterial.new()
-	sky_m.sky_top_color = Color(0.30, 0.46, 0.68)
-	sky_m.sky_horizon_color = Color(0.80, 0.80, 0.74)
-	sky_m.ground_horizon_color = Color(0.80, 0.80, 0.74)
-	sky_m.ground_bottom_color = Color(0.4, 0.4, 0.3)
-	env = Environment.new()
-	env.background_mode = Environment.BG_SKY
-	env.sky = Sky.new()
-	env.sky.sky_material = sky_m
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	env.ambient_light_energy = 1.0
-	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	env.fog_enabled = true
-	env.fog_light_color = Color(0.76, 0.78, 0.76)
-	env.fog_density = 0.0011
-	env.fog_sky_affect = 0.0
+	env = Look.outdoors(air.sky)
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
@@ -306,6 +298,7 @@ func _physics_process(dt: float) -> void:
 	vision.step(dt)
 	_balls(dt)
 	smoke.step(dt)
+	effects.step(dt)
 	for n in nets:
 		n.step(dt)
 	for a in ais:
@@ -342,7 +335,8 @@ func _process(dt: float) -> void:
 	for c in get_tree().get_nodes_in_group("cloth"):
 		c.basis = fly
 	air.step(dt if (running and not frozen) or deploying else 0.0, smoke.wind, player.cam.position)
-	grass.follow(Vector2(player.cam.position.x, player.cam.position.z))
+	grass.blow(smoke.wind, smoke.drift)
+	effects.frame(dt)
 	var cp := Vector2(player.cam.position.x, player.cam.position.z)
 	for u in units:
 		u.set_detail(cp, maxf(0.0, player.cam.position.y - Terrain.at(cp.x, cp.y) - 4.0))
@@ -552,7 +546,8 @@ func shoot(u: Unit, i: int, p: Vector2, dir: Vector2) -> void:
 	var t := u.target
 	var h := Terrain.at(p.x, p.y) + 1.45
 	var m := p + dir * 1.5
-	smoke.puff(Vector3(m.x, h, m.y), dir, 0.32, 1, time)
+	smoke.puff(Vector3(m.x, h, m.y), dir, 0.42, 1, time)
+	if randf() < 0.22: effects.flash(Vector3(m.x, h, m.y), 2.2, 6.0)
 	if randf() < Config.SMOKE:
 		smoke.puff(Vector3(m.x, h, m.y), dir * randf_range(0.7, 1.5), randf_range(0.75, 1.3), 0, time)
 	if randf() < 0.35 * Config.SMOKE: # smoke from the pan, right by his face
@@ -686,6 +681,8 @@ func fire_cannon(u: Unit, g: Dictionary) -> bool:
 	u.fired_t = time
 	var mz := Vector3(p.x, gh + 1.1, p.y) + Vector3(dir.x, 0, dir.y) * 1.8
 	smoke.puff(mz, dir, 1.6, 1, time)
+	smoke.puff(mz + Vector3(dir.x, 0, dir.y) * 0.9, dir, 1.2, 1, time)
+	effects.flash(mz + Vector3(dir.x, 0.4, dir.y), 9.0, 20.0)
 	_cannon_smoke(mz, dir)
 	sfx.play("cannon", mz, 0.0, 0)
 	if u.aim_point == Vector2.INF and t and t.active() and (u.ammo == "canister" or (u.ammo == "auto" and l < Config.CANISTER_RANGE)):
@@ -740,13 +737,14 @@ func _balls(dt: float) -> void:
 			var soft := Terrain.crop(Vector2(c.x, c.z)) == Terrain.Crop.PLOUGH
 			if graze > (Config.BOUNCE_ANGLE_SOFT if soft else Config.BOUNCE_ANGLE) or b.bounces >= Config.BOUNCES or v.length() < 35.0:
 				b.dug = true
-				for k in 7: smoke.puff(c + Vector3(randf_range(-0.6, 0.6), randf() * 1.2, randf_range(-0.6, 0.6)), Vector2(v.x, v.z) * 0.01, randf_range(0.8, 1.6), 2, time)
+				effects.throw_earth(c, Vector2(v.x, v.z) * 0.008, 1.5)
+				effects.hole(Vector2(c.x, c.z), randf_range(1.7, 2.6), 1.0)
 				sfx.play("dirt", c, 3.0)
 			else:
 				b.bounces += 1
 				if into > 0.0: b.v = (v + up * into) * Config.BOUNCE_KEEPS * (0.8 if soft else 1.0) + up * clampf(into * randf_range(0.35, 0.55), 1.4, 5.0)
-				smoke.puff(c, Vector2(v.x, v.z) * 0.02, 0.9, 2, time)
-				smoke.puff(c + Vector3(v.x, 6.0, v.z) * 0.006, Vector2(v.x, v.z) * 0.02, 0.8, 2, time)
+				effects.throw_earth(c, Vector2(v.x, v.z) * 0.02, 0.6)
+				effects.hole(Vector2(c.x, c.z), randf_range(0.9, 1.3), 0.6, Vector2(v.x, v.z))
 				sfx.play("dirt", c)
 		# a trunk or a wall ends its flight. Gunners in a grove have cleared a lane for their guns
 		if not b.dug and (Terrain.hits_house(c) or c.y < gh + Config.TREE_TOP and randf() * Config.GROVE_BALL < a.distance_to(c) and b.u.anchor.distance_to(Vector2(c.x, c.z)) > Config.GROVE_LANE and Terrain.wooded(Vector2(c.x, c.z))):

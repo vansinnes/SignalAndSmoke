@@ -42,7 +42,7 @@ func open() -> void:
 func close() -> void:
 	battle.deploying = false
 	walls.visible = false
-	battle.env.fog_density = 0.0011
+	battle.env.fog_density = 0.0008
 	held = null
 	banding = false
 	lining = false

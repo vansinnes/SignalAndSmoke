@@ -1,5 +1,21 @@
 # Patch notes
 
+## 29 December 2026: New Graphics
+
+### New
+- **Modern renderer** (Vulkan): new light and colours, soft shade where feet and wheels meet the ground, glow, and haze that the sun and the guns light up.
+- **Skies** with real cloud shapes: fair, broken, nearly clear or grey. They change from battle to battle and drift with the wind. Grey days have softer sunlight.
+- **Ground** made of grass, dirt, ploughed soil, straw and forest floor, with ruts in the road and bare patches.
+- **Grass and wheat** that grow thick around you and bend in the wind. Men, horses and fighting wear them down to earth.
+- **Trees**: oaks, beeches and firs with leaves.
+- **Smoke** with a sunny side and a shaded side. It hangs in banks in the air, and muzzle flashes light it from inside.
+- **Cannonballs** throw up earth and dust and leave holes in the ground. Cavalry at speed raises dust.
+- **Options:** Light effects (off to Ultra), and Renderer: Modern or Classic. Classic is for computers where Modern is slow or does not start.
+
+### Changed
+- Uniform colours are a little faded, with cloth grain up close and dust on the boots.
+- The graphics presets now also set the light effects.
+
 ## 28 December 2026: One Volley, Then the Bayonet
 
 ### Fixed
