@@ -23,7 +23,7 @@ func setup(m: Menu) -> void:
 ## The painting covers the soldiers, except before a quick battle. It comes closer very slowly.
 func _process(_dt: float) -> void:
 	painting.visible = page != "quick"
-	painting.pivot_offset = painting.size * Vector2(0.72, 0.45)
+	painting.pivot_offset = painting.size * Vector2(0.78, 0.40)
 	painting.scale = Vector2.ONE * (1.03 + 0.025 * sin(menu.t * 0.05))
 
 func _go(p: String) -> void:

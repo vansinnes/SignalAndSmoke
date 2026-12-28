@@ -52,7 +52,6 @@ var gone := false
 var broke_count := 0
 var charge_t := 0.0
 var disobey := 0.0       # cavalry in full charge can't be recalled at once
-var volley_wait := 0.0
 var first_volley := true
 var fire_phase := 0      # 0 front rank's turn, 1 second rank's turn, 2 pause
 var fire_t := 0.0
@@ -1232,28 +1231,40 @@ func _volley_charge(dt: float) -> void:
 				plan_t = 1.5
 				_march_to(f.anchor - dir * (Config.VOLLEY_CHARGE - 1.0 + f.half_d + half_d), dir)
 		1:
-			# wait until the men have dressed their ranks and both ranks are loaded, but not for ever
+			# let them dress their ranks, and those who are still loading get a few seconds to finish
 			if gap(f) > Config.VOLLEY_CHARGE + 25.0:
 				salvo = 0
-			elif salvo_t > 0.9 and (target != null or salvo_t > 5.0) and ((_rank_ready(0) > 0.8 and _rank_ready(1) > 0.8) or salvo_t > 11.0):
+			elif salvo_t > 0.9 and ((_rank_ready(0) > 0.75 and _rank_ready(1) > 0.75) or salvo_t > 7.0):
 				battle.say(side, "%s: one volley, then the bayonet!" % uname, self)
-				volley(0.0, 1.1)
+				# both ranks level together and fire on one word. Frightened men are a little ragged
+				var rag := 0.15 + (1.0 - clampf(morale / 85.0, 0.0, 1.0)) * 0.6
+				for i in n:
+					fire_at[i] = 1.0 + randf() * rag * (1.3 - nerve[i]) if reload[i] <= 0.0 and flee[i] == 0 and slot[i] % ranks < Config.RANKS_FIRING else 0.0
 				salvo = 2
 				salvo_t = 0.0
-		2:
-			var left := 0
-			for i in n:
-				if fire_at[i] > 0.0: left += 1
-			if (salvo_t > 1.0 and left < 6) or salvo_t > 4.5:
-				plan = "hold"
-				salvo = 0
-				# a whole company firing in his face: he loses heart, and his own next volley too
-				f.morale -= Config.VOLLEY_SHOCK
-				if f.state == St.HOLD:
-					f.fire_at.fill(0.0)
-					f.fire_phase = 2
-					f.fire_t = -2.5
-				begin_charge(f)
+
+## The volley itself, followed every moment: when the last musket has gone off they charge. Nobody reloads.
+func _salvo(dt: float) -> void:
+	var f := plan_foe
+	if state != St.HOLD or plan != "vcharge" or f == null or not f.active():
+		salvo = 0
+		return
+	salvo_t += dt
+	target = f
+	var left := 0
+	for i in n:
+		if fire_at[i] > 0.0: left += 1
+	if left > 0 and salvo_t < 2.2: return
+	fire_at.fill(0.0)
+	plan = "hold"
+	salvo = 0
+	# a whole company firing in his face: he loses heart, and his own next volley too
+	f.morale -= Config.VOLLEY_SHOCK
+	if f.state == St.HOLD:
+		f.fire_at.fill(0.0)
+		f.fire_phase = 2
+		f.fire_t = -2.5
+	begin_charge(f)
 
 ## The officer keeps an eye on the field. If something worse than the enemy in front
 ## of him turns up, he wheels his men to face it.
@@ -1528,9 +1539,15 @@ func _loaded() -> float:
 ## Infantry carrying out "attack" or "flank": the captain works out the details himself.
 func _run_plan(dt: float) -> void:
 	if open and plan != "skirmish" and state == St.HOLD: _open_order(false)
-	if kind != Kind.INF or plan == "hold" or plan == "" or state in [St.MELEE, St.CHARGE, St.ROUT] or form == Form.SQUARE or officer_down > 0.0 or reel > 0.0:
+	if kind != Kind.INF or plan == "hold" or plan == "" or state in [St.MELEE, St.CHARGE, St.ROUT] or form == Form.SQUARE or (officer_down > 0.0 and plan != "vcharge") or reel > 0.0:
 		return
 	plan_t -= dt
+	if salvo == 2: return   # see _salvo
+	if plan == "vcharge" and (plan_foe == null or not plan_foe.active()):
+		# the one they were sent against is finished: the next one close by gets it instead
+		plan_foe = battle.nearest_enemy(self, 80.0, anchor)
+		salvo = 0
+		plan_t = 0.0
 	if plan_foe == null or not plan_foe.active():
 		plan_foe = battle.nearest_enemy(self, 230.0, anchor) if plan != "vcharge" else null
 		if plan != "skirmish": plan = "attack"
@@ -1538,7 +1555,7 @@ func _run_plan(dt: float) -> void:
 			plan = "hold"
 			battle.say(side, "The %s sees no enemy left to attack" % uname, self)
 			return
-	if morale < Config.WAVERING + 5.0:
+	if morale < Config.WAVERING + 5.0 and salvo == 0:
 		plan = "hold"
 		state = St.HOLD
 		goal = anchor
@@ -1548,7 +1565,7 @@ func _run_plan(dt: float) -> void:
 	if plan == "skirmish" and not battle.vision.sees(side, plan_foe):
 		var other: Unit = battle.nearest_enemy(self, 200.0, anchor)
 		if other: plan_foe = other
-	if not battle.vision.sees(side, plan_foe):
+	if not battle.vision.sees(side, plan_foe) and salvo == 0:   # so close, smoke hides nobody
 		_plan_hunt()
 		return
 	if plan == "vcharge":
@@ -2523,6 +2540,7 @@ func tick(dt: float) -> void:
 	_think(dt)
 	if gone:
 		return
+	if salvo == 2: _salvo(dt)
 	var r := right()
 	var cavalry := kind == Kind.CAV
 	var walk := top_speed() * going * thick * (Config.REEL_WALK if reel > 0.0 else 1.0)
@@ -2555,7 +2573,8 @@ func tick(dt: float) -> void:
 		if e: run_dir = (home + (anchor - e.anchor).normalized() * 0.8).normalized()
 	var still := state == St.HOLD and form_t > 1.5
 	var foot := kind == Kind.INF or on_foot
-	var can_shoot := still and foot and reel <= 0.0 and (target != null or at_general)
+	var together := salvo == 2 and target != null
+	var can_shoot := (still and foot and reel <= 0.0 and (target != null or at_general)) or together
 	var rate := dt * Config.loading(side) * (1.0 if morale > Config.SHAKEN else 0.72) * (1.0 - Config.TIRED_LOAD * tired)
 	if skirmisher(): rate /= Config.LIGHT_RELOAD
 	var auto := can_shoot and not hold_fire and plan != "vcharge"
@@ -2704,9 +2723,9 @@ func tick(dt: float) -> void:
 					if rl <= 0.0 and auto and firing and not by_rank:
 						fire_at[i] = randf_range(0.8, 2.6)
 				elif fire_at[i] > 0.0:
-					if (can_shoot or volley_wait > 0.0) and l < 2.5:
+					if can_shoot and (l < 2.5 or together):
 						var ft := fire_at[i] - dt
-						if rk == 1 and ft < 0.3 and not open:
+						if rk == 1 and ft < 0.3 and not open and not together:
 							# never fire into the back of a man who is still standing
 							var fm := man_at[s - 1]
 							if fm >= 0 and fm < n and anim[fm] != A_KNEEL and anim[fm] != A_CROUCH: ft = 0.3

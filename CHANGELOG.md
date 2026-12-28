@@ -1,5 +1,15 @@
 # Patch notes
 
+## 28 December 2026: One Volley, Then the Bayonet
+
+### Fixed
+- **Volley and charge** now does what it says. Both ranks level their muskets and fire together, and the company charges about a second later without reloading. Before, the ranks fired one after the other, which looked like ordinary shooting.
+- The order is no longer forgotten in the smoke or when the company's officer is hit. If the chosen enemy breaks first, the company goes for the next one close by.
+
+### Changed
+- New painting behind the main menu.
+- Campaign battles stay at three generals a side at most. Larger battles are for Quick battle.
+
 ## 28 December 2026: Main Menu and Options
 
 ### New

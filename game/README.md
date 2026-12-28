@@ -42,7 +42,7 @@ mouse towards an order and let go. Time crawls while the wheel is open.
 |---|---|
 | Attack | Infantry: advance on the enemy you look at, line up, fire at 45 m, charge if he wavers |
 | Charge | Straight in with bayonet or sabre |
-| Volley and charge | Infantry: close in at the quick step to 26 m, fire both front ranks at once, then the bayonet |
+| Volley and charge | Infantry: close in at the quick step to 26 m, both front ranks fire in one volley, then the bayonet without reloading |
 | Flank | Go round his side. Infantry fires into it, cavalry charges it |
 | Skirmish | Cavalry fires pistols at 50 m, rides out to 150 m, lines up, reloads, repeats |
 | Skirmish (light infantry) | Open order, fire at will from 115 m, run back when enemy infantry comes within 92 m, shoot again |
@@ -157,7 +157,8 @@ Runs slowly in heavy smoke? Lower `SMOKE` in `scripts/config.gd`.
 | `scripts/menu.gd`, `front_page.gd` | The main menu: the picture behind it, and its pages |
 | `scripts/options.gd`, `settings.gd` | The options page, and the saved choices |
 | `scripts/sheet.gd` | The paper look all menus share |
-| `test/paint.gd`, `tools/art/painting.py` | Make the painting behind the menu |
+| `art/battle.webp` | The painting behind the menu |
+| `test/paint.gd`, `tools/art/painting.py` | Make paintings from scenes in the game (not used by the menu now) |
 | `scripts/nations.gd`, `art/flags/` | The armies: names, texts and flags |
 | `scripts/terrain.gd` | Makes the fields: hills, road, crops, fences |
 | `scripts/scenery.gd` | Ground, fences, trees and farms you see |
