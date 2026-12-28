@@ -62,11 +62,12 @@ func begin() -> void:
 
 ## Throw this field away and go on to the next kind of country.
 func another_field() -> void:
-	if not Battle.brief.is_empty():
+	if Battle.campaign():
 		say("This is where the armies met")
 		return
-	Terrain.want = Terrain.KINDS[(Terrain.KINDS.find(Terrain.kind) + 1) % Terrain.KINDS.size()]
-	Battle.straight_in = true
+	var next: String = Terrain.KINDS[(Terrain.KINDS.find(Terrain.kind) + 1) % Terrain.KINDS.size()]
+	Battle.quick()
+	Terrain.want = next
 	battle.get_tree().reload_current_scene()
 
 func say(t: String) -> void:

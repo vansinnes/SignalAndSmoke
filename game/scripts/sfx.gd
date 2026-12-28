@@ -17,6 +17,7 @@ var cloth: AudioStreamPlayer3D
 var wind: AudioStreamPlayer
 
 func setup() -> void:
+	Settings.buses()
 	for nm: String in COUNT:
 		var a: Array[AudioStream] = []
 		for i in COUNT[nm]:
@@ -27,18 +28,21 @@ func setup() -> void:
 		p.max_distance = 1400.0
 		p.attenuation_filter_cutoff_hz = 3200.0
 		p.attenuation_filter_db = -30.0
+		p.bus = "Battle"
 		add_child(p)
 		pool.append(p)
 	cloth = AudioStreamPlayer3D.new()
 	cloth.stream = load("res://sounds/flag_loop.ogg")
 	(cloth.stream as AudioStreamOggVorbis).loop = true
 	cloth.unit_size = 5.0
+	cloth.bus = "Air"
 	cloth.volume_db = -5.0
 	add_child(cloth)
 	wind = AudioStreamPlayer.new()
 	wind.stream = load("res://sounds/wind_loop.ogg")
 	(wind.stream as AudioStreamOggVorbis).loop = true
 	wind.volume_db = -25.0
+	wind.bus = "Air"
 	add_child(wind)
 	# keep a big volley from clipping the speakers
 	if AudioServer.get_bus_effect_count(0) == 0:

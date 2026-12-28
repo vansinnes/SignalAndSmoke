@@ -194,7 +194,7 @@ var mat2: ShaderMaterial
 var buf2 := PackedFloat32Array()
 var lod := -1
 var tick_time := 0.0
-const CAP := 140
+var room := 140          # places in the drawing buffers, more for very large companies
 # orders that don't change where the unit goes or what it is trying to do
 const SIDE_ORDERS := ["volley", "hold", "free", "keep", "think", "target", "reserve", "ball", "canister", "freetarget"]
 
@@ -213,6 +213,7 @@ func setup(b: Node, s: int, k: Kind, nm: String, at: Vector2, f: Vector2, count:
 	side = s
 	kind = k
 	uname = nm
+	room = maxi(140, count)
 	anchor = at
 	goal = at
 	face = f
@@ -225,12 +226,12 @@ func setup(b: Node, s: int, k: Kind, nm: String, at: Vector2, f: Vector2, count:
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.use_custom_data = true
 	mm.mesh = Models.lods(Models.key(look, side))[2]
-	mm.instance_count = CAP
+	mm.instance_count = room
 	mmi.multimesh = mm
 	mmi.material_override = mat
 	mmi.custom_aabb = AABB(Vector3(-900, -100, -900), Vector3(1800, 300, 1800))
 	add_child(mmi)
-	buf.resize(CAP * 16)
+	buf.resize(room * 16)
 	morale = 78.0 + quality * 10.0
 	for i in count:
 		add_man(at, f, clampf(randfn(quality, 0.18), 0.35, 1.8), randf(), randi(), randf_range(0, 2.0))
@@ -389,6 +390,7 @@ func set_form(f: Form) -> void:
 		if f == Form.LINE:
 			ranks = 3
 			if n < 45 or open: ranks = 2
+			elif n > 150: ranks = 4 if n <= 200 else 5
 			if open:
 				sx = Config.OPEN_FILE
 				sy = Config.OPEN_RANK
@@ -410,7 +412,7 @@ func size_in(f: Form) -> Vector2:
 	if f == form or kind == Kind.ART or n == 0: return Vector2(half_w, half_d)
 	if f == Form.SQUARE: return Vector2.ONE * (ceili(n / 12.0) * 0.36 + 1.6)
 	if f == Form.LINE and open: return Vector2(ceili(n / 2.0) * Config.OPEN_FILE, 2 * Config.OPEN_RANK) * 0.5
-	var deep := (2 if n < 45 else 3) if f == Form.LINE else (10 if kind == Kind.CAV else 15)
+	var deep := (2 if n < 45 else (3 if n <= 150 else (4 if n <= 200 else 5))) if f == Form.LINE else (10 if kind == Kind.CAV else 15)
 	var sx := (1.4 if kind == Kind.CAV else 0.72) * (1.0 if f == Form.LINE else 1.1)
 	return Vector2(ceili(float(n) / deep) * sx, deep * (2.9 if kind == Kind.CAV else 0.95)) * 0.5
 
@@ -564,14 +566,14 @@ func make_room_for_coats() -> void:
 	mm2.transform_format = MultiMesh.TRANSFORM_3D
 	mm2.use_custom_data = true
 	mm2.mesh = Models.lods(Models.key("reserve", side))[maxi(lod, 0)]
-	mm2.instance_count = CAP
+	mm2.instance_count = room
 	mm2.visible_instance_count = 0
 	m.multimesh = mm2
 	mat2 = Models.material(side, "reserve")
 	m.material_override = mat2
 	m.custom_aabb = AABB(Vector3(-900, -100, -900), Vector3(1800, 300, 1800))
 	add_child(m)
-	buf2.resize(CAP * 16)
+	buf2.resize(room * 16)
 
 ## Before the battle: put the whole unit down at a spot at once, men, guns and all.
 func deploy_at(at: Vector2, f: Vector2) -> void:
@@ -2325,7 +2327,7 @@ static var net_next := PackedInt32Array()
 func _plough(f: Unit, shove_only := false) -> void:
 	net_head.resize(1024)
 	net_head.fill(-1)
-	net_next.resize(CAP)
+	net_next.resize(room)
 	var fp := f.pos
 	var fd := f.down
 	for j in f.n:

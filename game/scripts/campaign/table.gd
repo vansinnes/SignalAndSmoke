@@ -77,8 +77,8 @@ func _room() -> void:
 	sun.light_color = Color(1.0, 0.93, 0.80)
 	sun.light_energy = 0.50
 	sun.shadow_enabled = true
-	sun.directional_shadow_max_distance = 60.0
 	add_child(sun)
+	Settings.light(sun, 60.0)
 	cam = Camera3D.new()
 	cam.fov = 38.0
 	cam.near = 0.2

@@ -26,6 +26,7 @@ var hint := ""
 var leaving := false
 
 func _ready() -> void:
+	Settings.start(get_tree())
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	art = load("res://art/splash.png")
 	hint = HINTS.pick_random()
@@ -35,7 +36,7 @@ func _ready() -> void:
 		ResourceLoader.load_threaded_request(p)
 
 func _everything() -> Array[String]:
-	var out: Array[String] = ["res://main.tscn", "res://menu.tscn", "res://shaders/soldier.gdshader", "res://shaders/smoke.gdshader", "res://shaders/ground.gdshader", "res://shaders/flag.gdshader"]
+	var out: Array[String] = ["res://main.tscn", "res://menu.tscn", "res://art/battle.webp", "res://shaders/soldier.gdshader", "res://shaders/smoke.gdshader", "res://shaders/ground.gdshader", "res://shaders/flag.gdshader"]
 	for nat: String in Nations.ORDER + ["xx"]:
 		if nat != "xx": out.append("res://art/flags/%s.png" % nat)
 		for k in ["line", "grenadier", "light", "reserve", "gunner", "officer", "signalman", "hussar", "dragoon", "general", "aide", "finial"]:

@@ -1,5 +1,18 @@
 # Patch notes
 
+## 28 December 2026: Main Menu and Options
+
+### New
+- **New main menu:** Campaign (continue or new), Quick battle, Options, How to play and Quit, in front of a battle painting made for the game in the style of the early 1800s.
+- **Quick battle:** choose your country and the enemy's (all 13, the small states too), 1 to 6 generals for each side, 3 to 10 units under each general, 60 to 240 men in a company, field, summer or winter, and difficulty. The menu adds up the men as you choose. The most is about 20,000 men in 120 units.
+- **Options:** graphics presets Low, Medium, High and Ultra, or set sharpness, smooth edges, shadows, detail and grass yourself. Window or full screen, resolution, vertical sync, frame limit, size of menus, three volume sliders, mouse speed. They are saved, and also open from the pause menu and the campaign.
+- **Frame counter:** shows frames a second, the slowest frame, and the number of men and units in battle.
+
+### Changed
+- "Fight again" and "Another field" keep the armies you chose.
+- With four generals or more on a side, the later ones stand in a second row and move up when the line in front wears thin.
+- Large companies stand in four or five ranks so that they fit on the field.
+
 ## 28 December 2026: Generals Together
 
 ### New

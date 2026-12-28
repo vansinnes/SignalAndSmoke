@@ -10,6 +10,7 @@ var helped := {}               # friend's unit -> when he last sent it help
 var talk_t := -99.0
 var said := {}                 # things he has said -> when
 var had_line := false
+var row := 0                   # 1: he stands behind the first three and fills the gaps
 var lane := 0.0                # which side of his friend: 1 right, -1 left
 var friend_from := Vector2.INF # where the friend's line stood when the battle began
 var friend_was := Vector2.ZERO # and a few seconds ago
@@ -28,6 +29,8 @@ func _begin() -> void:
 	had_line = not f.is_empty()
 	lane = signf((line_at - friend_from).dot(_right()))
 	if lane == 0.0: lane = 1.0
+	row = corps / 3
+	if row > 0: lane = [0.0, 1.0, -1.0][corps % 3]
 
 func where() -> Vector2:
 	return _middle(_line())
@@ -83,6 +86,13 @@ func _phase() -> void:
 
 ## The place of his line: beside his friend's, at the same height.
 func _beside(f: Array) -> Vector2:
+	if row > 0:
+		# behind the general in front of him, and into his place when that line has worn thin
+		var ahead: Array = battle.units.filter(func(u: Unit) -> bool: return u.side == side and u.corps == corps - 3 and u.active() and u.kind == Unit.Kind.INF and not u.is_reserve)
+		var worn := ahead.size() <= 2
+		if worn: _say("up", "The line in front of me is worn thin. I'm moving up into it", 999.0)
+		var c := _middle(ahead) if not ahead.is_empty() else _middle(f) + _right() * lane * 208.0
+		return (c - line_face * (0.0 if worn else 100.0)).clamp(Vector2(-300, -285), Vector2(300, 285))
 	var r := _right()
 	var mid := _middle(f)
 	var edge := -1e9

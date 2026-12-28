@@ -14,6 +14,34 @@ var env: Environment
 ## A battle of the campaign: {fight, me (0 attacker, 1 defender), armies [mine, his], ground}. An army is a list of
 ## corps, one for each general: {id, who, face, units}. The first of mine is the one you lead. Empty for a single battle.
 static var brief := {}
+
+static func campaign() -> bool:
+	return brief.has("fight")
+
+## Get a single battle ready: the choices from the menu are in Nations.
+static func quick() -> void:
+	straight_in = true
+	Terrain.want = Nations.field
+	Terrain.place = {snow = 1.0} if Nations.snow else {}
+	brief = {}
+	if Nations.gens == [1, 1] and Nations.troops == [10, 10] and Nations.men == 120: return
+	const ORDER := ["grenadier", "line", "light", "line", "hussar", "gunner", "line", "dragoon", "line", "line"]
+	var armies := []
+	for s in 2:
+		var row := []
+		var no := {}
+		var who: Array = Realm.LEADERS[Nations.side[s]]
+		for c: int in Nations.gens[s]:
+			var units := []
+			for look: String in ORDER.slice(0, Nations.troops[s]):
+				no[look] = int(no.get(look, 0)) + 1
+				var k: int = no[look]
+				var th: String = "th" if k % 100 in [11, 12, 13] else {1: "st", 2: "nd", 3: "rd"}.get(k % 10, "th")
+				units.append({look = look, name = "%d%s %s" % [k, th, {line = "Line", light = "Light", grenadier = "Grenadiers", hussar = "Hussars", dragoon = "Dragoons", gunner = "Battery"}[look]], xp = 0.0,
+					n = {hussar = Config.RIDERS_PER_UNIT, dragoon = Config.RIDERS_PER_UNIT, gunner = Config.GUNS_PER_BATTERY * Config.CREW_PER_GUN, light = roundi(Nations.men * Config.LIGHT_MEN / float(Config.MEN_PER_UNIT))}.get(look, Nations.men)})
+			row.append({id = 0, who = who[c % who.size()], units = units})
+		armies.append(row)
+	brief = {armies = armies}
 var over := false
 var winner := -1
 var units: Array[Unit] = []
@@ -97,24 +125,34 @@ func _headquarters(s: int, x: float) -> void:
 	var z := 1.0 if s == 0 else -1.0
 	var g := General.new()
 	add_child(g)
-	g.setup(self, s, Vector2(x, 165 * z))
+	g.setup(self, s, Vector2(x, _deep(165, _row_of(s)) * z))
 	generals.append(g)
 	var net := SignalNet.new()
 	net.chief = g
 	add_child(net)
-	net.setup(self, s, Vector2(x + 8, 172 * z))
+	net.setup(self, s, Vector2(x + 8, _deep(172, _row_of(s)) * z))
 	nets.append(net)
 	if not brief.is_empty():
 		var c := 0
 		for k in range(2, generals.size()): if generals[k].side == s: c += 1
 		g.title = brief.armies[s][c].who
 
+## The row of the corps whose headquarters is being set up: the fourth general and those after him stand behind.
+func _row_of(s: int) -> int:
+	var c := -1
+	for g in generals: if g.side == s: c += 1
+	return maxi(c, 0) / 3
+
+## Metres behind the middle of the field, squeezed together for the second row.
+static func _deep(z: float, row: int) -> float:
+	return z if row == 0 else 232.0 + (z - 105.0) * 0.5
+
 ## Where the middle of a corps stands, from left to right. Two share the front, a third takes the other wing.
 func _wing(s: int, c: int) -> float:
 	if brief.is_empty(): return 0.0
 	var n: int = brief.armies[s].size()
 	var m := 1.0 if s == 0 else -1.0
-	return (0.0 if n < 2 else ([-112.0, 112.0][c] if n == 2 else [0.0, 208.0, -208.0][c])) * m
+	return (0.0 if n < 2 else ([-112.0, 112.0][c] if n == 2 else [0.0, 208.0, -208.0][c % 3])) * m
 
 ## Which general leads this unit: his place in generals and nets.
 func chief_of(u: Unit) -> int:
@@ -153,14 +191,15 @@ func _called_up(s: int, z: float, corps: int) -> void:
 		if list[i].look == "light" and not i in front and front.size() == 5: front[4] = i
 	var back := foot.filter(func(i: int) -> bool: return not i in front)
 	var key := 1
-	for k in front.size(): key = _enlist(s, corps, front[k], Vector2(x + (k - (front.size() - 1) * 0.5) * 42.0 * m, 105 * z), f, key, false)
+	var row := corps / 3
+	for k in front.size(): key = _enlist(s, corps, front[k], Vector2(x + (k - (front.size() - 1) * 0.5) * 42.0 * m, _deep(105, row) * z), f, key, false)
 	for k in horse.size():
 		var at := Vector2((-150.0 if k % 2 == 0 else 150.0) * m, (125 + 30 * (k / 2)) * z)
 		if many and brief.armies[s].size() == 2: at = Vector2(x + out * 138.0, (118 + 34 * k) * z) if k < 2 else Vector2(x + (k - 3) * 60.0, 225 * z)
-		elif many: at = Vector2(x + (k - (horse.size() - 1) * 0.5) * 60.0, 222 * z)
+		elif many: at = Vector2(x + (k - (horse.size() - 1) * 0.5) * 60.0, _deep(214, row) * z)
 		key = _enlist(s, corps, horse[k], at, f, key, false)
-	for k in guns.size(): key = _enlist(s, corps, guns[k], Vector2(x + (-24.0 if k == 0 else (34.0 if k == 1 else (k - 2) * 60.0 - 95.0)) * m, 152 * z), f, key, false)
-	for k in back.size(): key = _enlist(s, corps, back[k], Vector2(x + (k % 5 - (mini(back.size(), 5) - 1) * 0.5) * 48.0 * m, (185 if k < 5 else 204) * z), f, key, true)
+	for k in guns.size(): key = _enlist(s, corps, guns[k], Vector2(x + (-24.0 if k == 0 else (34.0 if k == 1 else (k - 2) * 60.0 - 95.0)) * m, _deep(152, row) * z), f, key, false)
+	for k in back.size(): key = _enlist(s, corps, back[k], Vector2(x + (k % 5 - (mini(back.size(), 5) - 1) * 0.5) * 48.0 * m, _deep(185 if k < 5 else 204, row) * z), f, key, true)
 
 func _enlist(s: int, corps: int, i: int, at: Vector2, f: Vector2, key: int, spare: bool) -> int:
 	var c: Dictionary = brief.armies[s][corps].units[i]
@@ -230,6 +269,7 @@ func _scenery() -> void:
 	sun.directional_shadow_max_distance = 170.0
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	add_child(sun)
+	Settings.light(sun, 170.0)
 	air = Air.new()
 	add_child(air)
 	air.build(self, sun, scenery.ground)

@@ -62,8 +62,18 @@ static func flag(nat: String) -> Texture2D:
 	return flags[nat]
 
 const FILE := "user://settings.cfg"
+# the other choices for a single battle, [yours, the enemy's]
+static var gens: Array = [1, 1]
+static var troops: Array = [10, 10]
+static var men := 120
+static var snow := false
+
 static func remember() -> void:
 	var c := ConfigFile.new()
+	c.set_value("battle", "gens", gens)
+	c.set_value("battle", "troops", troops)
+	c.set_value("battle", "men", men)
+	c.set_value("battle", "snow", snow)
 	c.set_value("battle", "you", side[0])
 	c.set_value("battle", "enemy", side[1])
 	c.set_value("battle", "field", field)
@@ -77,6 +87,12 @@ static func recall() -> void:
 	var a: String = str(c.get_value("battle", "you", side[0]))
 	var b: String = str(c.get_value("battle", "enemy", side[1]))
 	var f: String = str(c.get_value("battle", "field", ""))
-	if a in ORDER and b in ORDER and a != b: side = [a, b]
+	var g: Variant = c.get_value("battle", "gens", [1, 1])
+	var tr: Variant = c.get_value("battle", "troops", [10, 10])
+	if g is Array and g.size() == 2: gens = g.map(func(x: Variant) -> int: return clampi(int(x), 1, 6))
+	if tr is Array and tr.size() == 2: troops = tr.map(func(x: Variant) -> int: return clampi(int(x), 3, 10))
+	men = clampi(int(c.get_value("battle", "men", 120)), 60, 240)
+	snow = bool(c.get_value("battle", "snow", false))
+	if (DATA.has(a) or MINOR.has(a)) and (DATA.has(b) or MINOR.has(b)) and a != b: side = [a, b]
 	Config.level = clampi(int(c.get_value("battle", "level", 1)), 0, 2)
 	if f == "" or f in Terrain.KINDS: field = f

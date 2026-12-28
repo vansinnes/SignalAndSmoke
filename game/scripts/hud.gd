@@ -31,6 +31,7 @@ var again_rect := Rect2()
 var end_t := 0.0            # seconds the end screen has been up
 var report := []           # what each side did, filled in when the battle ends
 var flecks: Array[Vector4] = []
+var options_rect := Rect2()
 var menu_rect := Rect2()   # the button back to the main menu
 var font: Font
 var lines: Array = []
@@ -429,7 +430,7 @@ func _deploy(w: float, h: float) -> void:
 	var d := battle.player.deploy
 	_wind(Vector2(w - 240, h - 210), d.yaw)
 	txt(Vector2(0, 44), "Place your army", 32, PAPER, HORIZONTAL_ALIGNMENT_CENTER, w)
-	txt(Vector2(0, 70), "%s against %s, %s. %s. %sStay inside the gold box, the enemy deploys in the red one." % [Nations.of(0).title, Nations.of(1).title, Config.LEVELS[Config.level].to_lower(), _ground_name(), "Press N for another field. " if Battle.brief.is_empty() else ""], 16, Color(PAPER, 0.85), HORIZONTAL_ALIGNMENT_CENTER, w)
+	txt(Vector2(0, 70), "%s against %s, %s. %s. %sStay inside the gold box, the enemy deploys in the red one." % [Nations.of(0).title, Nations.of(1).title, Config.LEVELS[Config.level].to_lower(), _ground_name(), "Press N for another field. " if not Battle.campaign() else ""], 16, Color(PAPER, 0.85), HORIZONTAL_ALIGNMENT_CENTER, w)
 	_tags()
 	for t: Array in [[battle.generals[0].pos, "You"], [battle.nets[0].post, "Signal post"]]:
 		var p := Terrain.v3(t[0], 9.0)
@@ -526,7 +527,7 @@ func _count(v: int, from: float) -> String:
 	return str(int(round(v * (1.0 - pow(1.0 - k, 3.0)))))
 
 func _ground_name() -> String:
-	return Terrain.TITLES[Terrain.kind] if Battle.brief.is_empty() else Battle.brief.place
+	return Terrain.TITLES[Terrain.kind] if not Battle.campaign() else Battle.brief.place
 
 func _end_screen(w: float, h: float) -> void:
 	if report.is_empty():
@@ -554,7 +555,7 @@ func _end_screen(w: float, h: float) -> void:
 	_balance(Rect2(mid - 330, 168, 660, 16), clampf((end_t - 0.6) / 1.2, 0.0, 1.0))
 	for s in 2: _side_report(s, mid - 690.0 if s == 0 else mid + 20.0, 206.0, 670.0, won == (s == 0))
 	var y := h - 72.0
-	if not Battle.brief.is_empty():
+	if Battle.campaign():
 		again_rect = Rect2()
 		menu_rect = _big_button(Vector2(mid - 110, y), "Back to the map", true)
 		return
@@ -674,8 +675,12 @@ func _big_button(p: Vector2, s: String, strong: bool) -> Rect2:
 	return r
 
 func _menu_button(p: Vector2) -> void:
+	options_rect = Rect2(p + Vector2(232, 0), Vector2(160, 46))
+	draw_rect(options_rect, Color(0.62, 0.45, 0.13) if options_rect.has_point(get_viewport().get_mouse_position()) else Color(0.2, 0.17, 0.1, 0.95))
+	draw_rect(options_rect, Color(1, 0.82, 0.3), false, 2)
+	txt(options_rect.position + Vector2(0, 30), "Options", 20, PAPER, HORIZONTAL_ALIGNMENT_CENTER, 160)
 	menu_rect = Rect2(p, Vector2(220, 46))
 	var over := menu_rect.has_point(get_viewport().get_mouse_position())
 	draw_rect(menu_rect, Color(0.62, 0.45, 0.13) if over else Color(0.2, 0.17, 0.1, 0.95))
 	draw_rect(menu_rect, Color(1, 0.82, 0.3), false, 2)
-	txt(p + Vector2(0, 30), "Main menu" if Battle.brief.is_empty() else "Leave the field", 20, PAPER, HORIZONTAL_ALIGNMENT_CENTER, 220)
+	txt(p + Vector2(0, 30), "Main menu" if not Battle.campaign() else "Leave the field", 20, PAPER, HORIZONTAL_ALIGNMENT_CENTER, 220)

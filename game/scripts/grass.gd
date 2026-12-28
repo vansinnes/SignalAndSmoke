@@ -1,13 +1,16 @@
 class_name Grass extends MultiMeshInstance3D
 ## A patch of grass tufts that follows the camera. Tufts left behind are replanted ahead.
 
-const COUNT := 5000
+var COUNT := 5000          # set by the options
 const R := 34.0
 var at := PackedVector2Array()
 var next := 0
 
 func setup() -> void:
-	visible = Terrain.here.get("snow", 0.0) < 0.5
+	add_to_group("grass")
+	COUNT = maxi(1, int(Settings.V.grass))
+	next = 0
+	visible = Terrain.here.get("snow", 0.0) < 0.5 and Settings.V.grass > 0
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var rng := RandomNumberGenerator.new()
@@ -67,7 +70,7 @@ func _plant(i: int) -> void:
 func follow(c: Vector2) -> void:
 	# check a slice each frame; everything after a big jump
 	var jump := at[next].distance_to(c) > R * 4.0
-	for k in (COUNT if jump else 700):
+	for k in (COUNT if jump else mini(700, COUNT)):
 		next = (next + 1) % COUNT
 		var p := at[next]
 		var q := Vector2(c.x + fposmod(p.x - c.x + R, R * 2.0) - R, c.y + fposmod(p.y - c.y + R, R * 2.0) - R)

@@ -12,14 +12,14 @@ static func loading(side: int) -> float: return ENEMY_LOADING[level] if side == 
 static func fear(side: int) -> float: return ENEMY_FEAR[level] if side == 1 else YOUR_FEAR[level]
 ## All the balance numbers in one place. Change them and press Play.
 
-const MEN_PER_UNIT := 120     # infantry, 140 at most
+const MEN_PER_UNIT := 120     # infantry
 const LIGHT_MEN := 80         # light infantry
-const RIDERS_PER_UNIT := 40   # cavalry, 140 at most
+const RIDERS_PER_UNIT := 40   # cavalry
 const GUNS_PER_BATTERY := 4
 const CREW_PER_GUN := 6
 
 # graphics: raise DETAIL for sharper models further away, lower it for more speed
-const DETAIL := 1.0
+static var DETAIL := 1.0   # set by the options, see settings.gd
 const LOD_DISTANCE := [13.0, 42.0, 110.0]
 
 # deployment: the box you may place troops in (x, z, width, depth). The enemy's is mirrored.

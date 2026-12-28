@@ -16,7 +16,7 @@ The typeface is IM Fell English (SIL Open Font License, see `art/fonts/OFL.txt`)
 2. Press F5.
 
 ## Choosing the armies
-The main menu lets you pick your army, the enemy and the kind of field. Eight armies, each dressed as in one year:
+The main menu has the campaign, quick battle and options. In a quick battle you pick both countries, the number of generals, units and men, the field, the season and the difficulty. Eight armies, each dressed as in one year:
 France 1807, Britain 1812, Austria 1809, Prussia 1813, Russia 1812, Spain 1808, Sweden 1813 and Bavaria 1809 for the
 German states (there was no Germany yet). They differ in uniforms, flags and names, not in strength.
 
@@ -154,7 +154,10 @@ Runs slowly in heavy smoke? Lower `SMOKE` in `scripts/config.gd`.
 | `scripts/general.gd` | The general, his flagman, rally and sabre |
 | `scripts/commander_ai.gd` | The enemy general |
 | `scripts/battle.gd` | Army setup (`_army`), shooting, cannons, victory |
-| `scripts/menu.gd` | The main menu |
+| `scripts/menu.gd`, `front_page.gd` | The main menu: the picture behind it, and its pages |
+| `scripts/options.gd`, `settings.gd` | The options page, and the saved choices |
+| `scripts/sheet.gd` | The paper look all menus share |
+| `test/paint.gd`, `tools/art/painting.py` | Make the painting behind the menu |
 | `scripts/nations.gd`, `art/flags/` | The armies: names, texts and flags |
 | `scripts/terrain.gd` | Makes the fields: hills, road, crops, fences |
 | `scripts/scenery.gd` | Ground, fences, trees and farms you see |

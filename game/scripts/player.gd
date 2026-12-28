@@ -94,9 +94,9 @@ func _unhandled_input(e: InputEvent) -> void:
 	elif e is InputEventMouseMotion and wheel:
 		wheel_v = (wheel_v + e.relative).limit_length(150.0)
 	elif e is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
-		var k := 0.0025 * fov / 68.0
+		var k: float = 0.0025 * fov / 68.0 * Settings.V.mouse
 		yaw -= e.relative.x * k
-		pitch = clampf(pitch - e.relative.y * k, -1.2, 0.5)
+		pitch = clampf(pitch - e.relative.y * k * (-1.0 if Settings.V.flip else 1.0), -1.2, 0.5)
 	elif e is InputEventMouseButton and e.pressed and placing and battle.running and e.button_index != MOUSE_BUTTON_RIGHT:
 		match e.button_index:
 			MOUSE_BUTTON_LEFT: _start_drag()
@@ -105,8 +105,9 @@ func _unhandled_input(e: InputEvent) -> void:
 	elif e is InputEventMouseButton and e.pressed:
 		if not battle.running:
 			if e.button_index == MOUSE_BUTTON_LEFT:
-				if battle.hud.menu_rect.has_point(e.position):
-					if not Battle.brief.is_empty():
+				if battle.hud.options_rect.has_point(e.position): Options.open(battle.hud)
+				elif battle.hud.menu_rect.has_point(e.position):
+					if Battle.campaign():
 						battle.report_back(not battle.over)
 						return
 					Engine.time_scale = 1.0
@@ -115,8 +116,7 @@ func _unhandled_input(e: InputEvent) -> void:
 					battle.hud.end_t = maxf(battle.hud.end_t, 9.0)   # a click hurries the counting
 				elif battle.over:
 					Engine.time_scale = 1.0
-					Terrain.want = Nations.field
-					Battle.straight_in = true
+					Battle.quick()
 					get_tree().reload_current_scene()
 				else: start()
 		elif e.button_index == MOUSE_BUTTON_LEFT:
